@@ -2,6 +2,16 @@
 
 import { useState, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
+import dynamic from "next/dynamic";
+
+const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-80 rounded-xl bg-slate-100 flex items-center justify-center text-sm text-slate-500">
+      Loading map...
+    </div>
+  ),
+});
 
 const PRODUCE_TYPES = ["Tomato", "Cauliflower", "Cabbage", "Potato", "Onion", "Leafy Greens"];
 
@@ -162,6 +172,13 @@ export default function FarmerPanel() {
                 <p className="p-2 bg-white border rounded-lg font-mono text-xs">
                   {result.best_match.driver_route.join(" → ")}
                 </p>
+              </div>
+              <div className="pt-3">
+                <span className="font-semibold block mb-2">Live Route Map:</span>
+                <CorridorMap
+                  route={result.best_match.driver_route}
+                  blockedEdge={blockedEdge}
+                />
               </div>
             </>
           ) : (

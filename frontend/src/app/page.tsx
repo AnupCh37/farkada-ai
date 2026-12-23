@@ -1,34 +1,57 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import LoginPanel, { AuthUser } from "@/components/LoginPanel";
 import FarmerPanel from "@/components/FramerPanel"
 import DriverPanel from "@/components/DriverPanel"
 
 export default function Home() {
-  const [role, setRole] = useState<"farmer" | "driver">("farmer");
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    const savedUser = localStorage.getItem("farkada_user");
+    const savedToken = localStorage.getItem("farkada_token");
+    if (savedUser && savedToken) {
+      setUser(JSON.parse(savedUser));
+    }
+    setChecking(false);
+  }, []);
+
+  function handleLogout() {
+    localStorage.removeItem("farkada_token");
+    localStorage.removeItem("farkada_user");
+    setUser(null);
+  }
+
+  if (checking) return null;
+
+  if (!user) {
+    return (
+      <main className="min-h-screen bg-slate-100 py-16 px-4">
+        <LoginPanel onLogin={(u) => setUser(u)} />
+      </main>
+    );
+  }
 
   return (
-    <main className="min-h-screen bg-slate-100 py-10 px-4 space-y-6">
-      <div className="max-w-2xl mx-auto flex justify-center gap-2 bg-white p-1.5 rounded-xl border shadow-sm w-fit">
+    <main className="min-h-screen bg-slate-100 py-8 px-4 space-y-6">
+      <div className="max-w-2xl mx-auto flex items-center justify-between bg-white px-5 py-3 rounded-xl border shadow-sm">
+        <div>
+          <p className="text-sm font-bold text-slate-900">{user.name}</p>
+          <p className="text-xs text-slate-500 capitalize">
+            {user.role} Account {user.driver_id ? `• ${user.driver_id}` : ""}
+          </p>
+        </div>
         <button
-          onClick={() => setRole("farmer")}
-          className={`px-5 py-2 rounded-lg text-sm font-semibold transition ${
-            role === "farmer" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-          }`}
+          onClick={handleLogout}
+          className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition"
         >
-          Farmer View
-        </button>
-        <button
-          onClick={() => setRole("driver")}
-          className={`px-5 py-2 rounded-lg text-sm font-semibold transition ${
-            role === "driver" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-          }`}
-        >
-          Driver View
+          Log Out
         </button>
       </div>
 
-      {role === "farmer" ? <FarmerPanel /> : <DriverPanel />}
+      {user.role === "farmer" ? <FarmerPanel /> : <DriverPanel />}
     </main>
   );
 }

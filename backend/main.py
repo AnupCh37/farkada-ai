@@ -3,7 +3,8 @@ import pandas as pd
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-
+from fastapi import FastAPI, HTTPException, Depends
+from app.auth import authenticate_user, create_access_token, get_current_user
 from app.graph import ROAD_GRAPH, shortest_path
 from app.matcher import find_best_driver
 
@@ -84,3 +85,31 @@ def set_disruption(req: DisruptionRequest):
         "blocked_edge": list(BLOCKED_EDGE) if BLOCKED_EDGE else None,
         "message": f"Roadblock updated: {BLOCKED_EDGE}",
     }
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/api/auth/login")
+def login(req: LoginRequest):
+    user = authenticate_user(req.email, req.password)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    token = create_access_token(user)
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "email": user["email"],
+            "role": user["role"],
+            "name": user["name"],
+            "driver_id": user.get("driver_id"),
+        },
+    }
+
+
+@app.get("/api/auth/me")
+def get_me(current_user: dict = Depends(get_current_user)):
+    return current_user
