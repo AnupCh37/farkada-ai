@@ -1,0 +1,201 @@
+producer_id,corridor,weight,type,start,end
+PRD-001,araniko,2000,Potato,Bhaktapur,Kalimati
+PRD-002,tribhuvan,500,Leafy Greens,Naubise,Kalimati
+PRD-003,araniko,2000,Cauliflower,Bhaktapur,Kalimati
+PRD-004,tribhuvan,1500,Cauliflower,Daman,Kalimati
+PRD-005,prithvi,1500,Cabbage,Mugling,Dhading
+PRD-006,araniko,700,Onion,Panchkhal,Banepa
+PRD-007,bp_highway,500,Potato,Khurkot,Dhulikhel
+PRD-008,prithvi,900,Potato,Malekhu,Kalimati
+PRD-009,tribhuvan,300,Cauliflower,Naubise,Kalimati
+PRD-010,prithvi,2000,Onion,Dhading,Kalimati
+PRD-011,prithvi,700,Cabbage,Dhading,Kalimati
+PRD-012,bp_highway,900,Cauliflower,Nepalthok,Banepa
+PRD-013,tribhuvan,300,Potato,Daman,Kalimati
+PRD-014,bp_highway,2000,Potato,Khurkot,Nepalthok
+PRD-015,tribhuvan,1200,Onion,Hetauda,Palung
+PRD-016,tribhuvan,500,Potato,Palung,Daman
+PRD-017,araniko,900,Cabbage,Panchkhal,Bhaktapur
+PRD-018,araniko,700,Potato,Banepa,Kalimati
+PRD-019,araniko,2000,Tomato,Banepa,Bhaktapur
+PRD-020,prithvi,700,Cauliflower,Narayangadh,Mugling
+PRD-021,prithvi,500,Cauliflower,Narayangadh,Malekhu
+PRD-022,bp_highway,500,Potato,Sindhuli,Kalimati
+PRD-023,bp_highway,900,Leafy Greens,Nepalthok,Banepa
+PRD-024,bp_highway,1200,Onion,Sindhuli,Nepalthok
+PRD-025,araniko,300,Onion,Panchkhal,Bhaktapur
+PRD-026,tribhuvan,900,Leafy Greens,Palung,Daman
+PRD-027,bp_highway,300,Leafy Greens,Nepalthok,Kalimati
+PRD-028,prithvi,2000,Onion,Narayangadh,Dhading
+PRD-029,tribhuvan,1500,Cabbage,Hetauda,Naubise
+PRD-030,prithvi,2000,Potato,Dhading,Kalimati
+PRD-031,tribhuvan,700,Leafy Greens,Naubise,Kalimati
+PRD-032,tribhuvan,500,Leafy Greens,Daman,Kalimati
+PRD-033,tribhuvan,900,Leafy Greens,Daman,Kalimati
+PRD-034,bp_highway,2000,Tomato,Nepalthok,Banepa
+PRD-035,bp_highway,2000,Potato,Banepa,Kalimati
+PRD-036,araniko,300,Potato,Banepa,Bhaktapur
+PRD-037,tribhuvan,500,Cabbage,Daman,Kalimati
+PRD-038,araniko,1200,Leafy Greens,Banepa,Bhaktapur
+PRD-039,bp_highway,300,Cauliflower,Dhulikhel,Kalimati
+PRD-040,bp_highway,1500,Potato,Dhulikhel,Kalimati
+PRD-041,prithvi,300,Cabbage,Mugling,Dhading
+PRD-042,bp_highway,700,Leafy Greens,Banepa,Kalimati
+PRD-043,tribhuvan,1200,Onion,Daman,Kalimati
+PRD-044,araniko,700,Leafy Greens,Banepa,Kalimati
+PRD-045,araniko,700,Cauliflower,Panchkhal,Kalimati
+PRD-046,bp_highway,700,Tomato,Banepa,Kalimati
+PRD-047,bp_highway,500,Leafy Greens,Dhulikhel,Kalimati
+PRD-048,araniko,300,Cauliflower,Banepa,Bhaktapur
+PRD-049,araniko,500,Cabbage,Panchkhal,Kalimati
+PRD-050,bp_highway,700,Tomato,Sindhuli,Kalimati
+PRD-051,araniko,1500,Cauliflower,Bhaktapur,Kalimati
+PRD-052,prithvi,2000,Tomato,Malekhu,Kalimati
+PRD-053,tribhuvan,900,Cabbage,Palung,Daman
+PRD-054,araniko,2000,Potato,Panchkhal,Banepa
+PRD-055,tribhuvan,900,Tomato,Hetauda,Daman
+PRD-056,bp_highway,2000,Onion,Nepalthok,Dhulikhel
+PRD-057,bp_highway,300,Onion,Dhulikhel,Banepa
+PRD-058,tribhuvan,900,Potato,Daman,Kalimati
+PRD-059,araniko,1200,Onion,Panchkhal,Kalimati
+PRD-060,prithvi,2000,Cauliflower,Mugling,Dhading
+PRD-061,prithvi,500,Cauliflower,Mugling,Kalimati
+PRD-062,prithvi,500,Tomato,Dhading,Kalimati
+PRD-063,tribhuvan,700,Tomato,Palung,Naubise
+PRD-064,araniko,1500,Potato,Panchkhal,Kalimati
+PRD-065,bp_highway,700,Leafy Greens,Banepa,Kalimati
+PRD-066,tribhuvan,300,Onion,Palung,Kalimati
+PRD-067,bp_highway,700,Cauliflower,Sindhuli,Khurkot
+PRD-068,bp_highway,2000,Cabbage,Banepa,Kalimati
+PRD-069,tribhuvan,300,Potato,Daman,Kalimati
+PRD-070,araniko,1200,Onion,Banepa,Kalimati
+PRD-071,prithvi,1200,Tomato,Dhading,Kalimati
+PRD-072,araniko,300,Tomato,Panchkhal,Kalimati
+PRD-073,prithvi,2000,Leafy Greens,Malekhu,Dhading
+PRD-074,bp_highway,900,Onion,Dhulikhel,Kalimati
+PRD-075,bp_highway,1200,Potato,Dhulikhel,Banepa
+PRD-076,tribhuvan,700,Potato,Daman,Kalimati
+PRD-077,prithvi,2000,Cauliflower,Malekhu,Kalimati
+PRD-078,tribhuvan,700,Leafy Greens,Naubise,Kalimati
+PRD-079,tribhuvan,300,Cabbage,Daman,Kalimati
+PRD-080,prithvi,2000,Potato,Narayangadh,Kalimati
+PRD-081,tribhuvan,300,Cauliflower,Daman,Kalimati
+PRD-082,tribhuvan,2000,Tomato,Palung,Naubise
+PRD-083,bp_highway,700,Potato,Dhulikhel,Banepa
+PRD-084,prithvi,1500,Onion,Mugling,Kalimati
+PRD-085,bp_highway,700,Onion,Sindhuli,Kalimati
+PRD-086,tribhuvan,300,Cauliflower,Hetauda,Kalimati
+PRD-087,prithvi,1500,Cauliflower,Dhading,Kalimati
+PRD-088,araniko,900,Potato,Banepa,Bhaktapur
+PRD-089,tribhuvan,1200,Cauliflower,Naubise,Kalimati
+PRD-090,bp_highway,2000,Tomato,Nepalthok,Banepa
+PRD-091,araniko,2000,Onion,Banepa,Bhaktapur
+PRD-092,araniko,1500,Cabbage,Bhaktapur,Kalimati
+PRD-093,bp_highway,900,Onion,Dhulikhel,Kalimati
+PRD-094,araniko,1200,Onion,Banepa,Kalimati
+PRD-095,araniko,2000,Cauliflower,Bhaktapur,Kalimati
+PRD-096,tribhuvan,500,Potato,Hetauda,Naubise
+PRD-097,tribhuvan,1500,Potato,Naubise,Kalimati
+PRD-098,tribhuvan,300,Cauliflower,Daman,Naubise
+PRD-099,tribhuvan,300,Onion,Naubise,Kalimati
+PRD-100,bp_highway,900,Leafy Greens,Khurkot,Nepalthok
+PRD-101,tribhuvan,2000,Cabbage,Daman,Kalimati
+PRD-102,prithvi,2000,Cabbage,Dhading,Kalimati
+PRD-103,tribhuvan,2000,Onion,Hetauda,Palung
+PRD-104,bp_highway,1500,Leafy Greens,Nepalthok,Dhulikhel
+PRD-105,prithvi,900,Tomato,Narayangadh,Kalimati
+PRD-106,bp_highway,1500,Cabbage,Sindhuli,Khurkot
+PRD-107,araniko,2000,Tomato,Banepa,Kalimati
+PRD-108,araniko,900,Cauliflower,Panchkhal,Kalimati
+PRD-109,tribhuvan,1200,Leafy Greens,Palung,Daman
+PRD-110,bp_highway,300,Onion,Dhulikhel,Banepa
+PRD-111,tribhuvan,1200,Cauliflower,Palung,Naubise
+PRD-112,araniko,900,Cabbage,Bhaktapur,Kalimati
+PRD-113,tribhuvan,700,Leafy Greens,Palung,Daman
+PRD-114,tribhuvan,700,Onion,Daman,Kalimati
+PRD-115,araniko,900,Cabbage,Panchkhal,Bhaktapur
+PRD-116,tribhuvan,300,Cauliflower,Naubise,Kalimati
+PRD-117,araniko,1500,Cabbage,Panchkhal,Kalimati
+PRD-118,tribhuvan,700,Tomato,Hetauda,Kalimati
+PRD-119,araniko,2000,Cauliflower,Bhaktapur,Kalimati
+PRD-120,bp_highway,1500,Cauliflower,Banepa,Kalimati
+PRD-121,bp_highway,1500,Tomato,Sindhuli,Dhulikhel
+PRD-122,tribhuvan,300,Onion,Daman,Naubise
+PRD-123,prithvi,700,Cabbage,Dhading,Kalimati
+PRD-124,bp_highway,500,Onion,Nepalthok,Kalimati
+PRD-125,araniko,2000,Cauliflower,Banepa,Kalimati
+PRD-126,araniko,1500,Cabbage,Panchkhal,Bhaktapur
+PRD-127,prithvi,500,Cauliflower,Dhading,Kalimati
+PRD-128,prithvi,2000,Potato,Narayangadh,Dhading
+PRD-129,prithvi,900,Cabbage,Malekhu,Kalimati
+PRD-130,araniko,300,Leafy Greens,Panchkhal,Bhaktapur
+PRD-131,prithvi,1200,Onion,Malekhu,Dhading
+PRD-132,prithvi,1500,Potato,Malekhu,Kalimati
+PRD-133,prithvi,500,Tomato,Narayangadh,Dhading
+PRD-134,tribhuvan,300,Tomato,Palung,Kalimati
+PRD-135,bp_highway,900,Potato,Nepalthok,Kalimati
+PRD-136,tribhuvan,1200,Leafy Greens,Palung,Naubise
+PRD-137,prithvi,2000,Potato,Dhading,Kalimati
+PRD-138,prithvi,1500,Cabbage,Mugling,Dhading
+PRD-139,tribhuvan,500,Cabbage,Hetauda,Naubise
+PRD-140,araniko,300,Potato,Banepa,Bhaktapur
+PRD-141,prithvi,2000,Potato,Narayangadh,Malekhu
+PRD-142,prithvi,300,Cabbage,Mugling,Malekhu
+PRD-143,bp_highway,300,Onion,Khurkot,Dhulikhel
+PRD-144,bp_highway,700,Cauliflower,Banepa,Kalimati
+PRD-145,araniko,2000,Cauliflower,Panchkhal,Kalimati
+PRD-146,araniko,2000,Cauliflower,Panchkhal,Kalimati
+PRD-147,prithvi,500,Tomato,Malekhu,Dhading
+PRD-148,araniko,300,Cauliflower,Banepa,Bhaktapur
+PRD-149,bp_highway,1500,Potato,Banepa,Kalimati
+PRD-150,prithvi,900,Potato,Malekhu,Dhading
+PRD-151,tribhuvan,1200,Cauliflower,Hetauda,Naubise
+PRD-152,tribhuvan,1500,Tomato,Hetauda,Kalimati
+PRD-153,tribhuvan,900,Leafy Greens,Hetauda,Kalimati
+PRD-154,tribhuvan,300,Tomato,Daman,Naubise
+PRD-155,prithvi,500,Cabbage,Malekhu,Kalimati
+PRD-156,araniko,900,Onion,Bhaktapur,Kalimati
+PRD-157,prithvi,2000,Leafy Greens,Narayangadh,Malekhu
+PRD-158,tribhuvan,900,Cauliflower,Naubise,Kalimati
+PRD-159,tribhuvan,900,Potato,Hetauda,Naubise
+PRD-160,tribhuvan,700,Leafy Greens,Daman,Kalimati
+PRD-161,bp_highway,1500,Potato,Sindhuli,Khurkot
+PRD-162,prithvi,300,Potato,Narayangadh,Dhading
+PRD-163,bp_highway,1200,Tomato,Banepa,Kalimati
+PRD-164,prithvi,900,Cabbage,Dhading,Kalimati
+PRD-165,araniko,1200,Cabbage,Banepa,Bhaktapur
+PRD-166,bp_highway,500,Leafy Greens,Dhulikhel,Banepa
+PRD-167,prithvi,700,Onion,Malekhu,Dhading
+PRD-168,araniko,1200,Cauliflower,Banepa,Bhaktapur
+PRD-169,araniko,300,Cauliflower,Banepa,Kalimati
+PRD-170,araniko,700,Tomato,Panchkhal,Banepa
+PRD-171,tribhuvan,300,Cauliflower,Hetauda,Palung
+PRD-172,bp_highway,900,Potato,Dhulikhel,Kalimati
+PRD-173,bp_highway,700,Cabbage,Nepalthok,Kalimati
+PRD-174,prithvi,300,Cauliflower,Mugling,Kalimati
+PRD-175,prithvi,1500,Tomato,Malekhu,Kalimati
+PRD-176,tribhuvan,900,Onion,Naubise,Kalimati
+PRD-177,araniko,500,Onion,Panchkhal,Bhaktapur
+PRD-178,tribhuvan,300,Cabbage,Naubise,Kalimati
+PRD-179,prithvi,500,Potato,Narayangadh,Mugling
+PRD-180,bp_highway,700,Cauliflower,Khurkot,Banepa
+PRD-181,araniko,700,Tomato,Panchkhal,Bhaktapur
+PRD-182,tribhuvan,500,Cauliflower,Naubise,Kalimati
+PRD-183,araniko,300,Potato,Bhaktapur,Kalimati
+PRD-184,tribhuvan,300,Potato,Hetauda,Naubise
+PRD-185,tribhuvan,1200,Potato,Naubise,Kalimati
+PRD-186,prithvi,900,Tomato,Malekhu,Dhading
+PRD-187,tribhuvan,2000,Leafy Greens,Daman,Naubise
+PRD-188,tribhuvan,2000,Tomato,Palung,Naubise
+PRD-189,tribhuvan,1200,Tomato,Naubise,Kalimati
+PRD-190,araniko,500,Cabbage,Panchkhal,Banepa
+PRD-191,prithvi,1200,Onion,Mugling,Dhading
+PRD-192,araniko,1500,Leafy Greens,Panchkhal,Banepa
+PRD-193,prithvi,500,Cabbage,Mugling,Malekhu
+PRD-194,bp_highway,2000,Leafy Greens,Sindhuli,Nepalthok
+PRD-195,tribhuvan,900,Onion,Naubise,Kalimati
+PRD-196,araniko,500,Potato,Panchkhal,Bhaktapur
+PRD-197,tribhuvan,1500,Cabbage,Daman,Naubise
+PRD-198,araniko,1200,Tomato,Banepa,Kalimati
+PRD-199,tribhuvan,300,Tomato,Daman,Kalimati
+PRD-200,prithvi,1500,Tomato,Dhading,Kalimati
