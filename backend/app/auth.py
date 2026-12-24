@@ -101,6 +101,8 @@ def initialize_database() -> None:
                 status TEXT NOT NULL CHECK (
                     status IN ('pending', 'accepted', 'in_transit', 'delivered', 'cancelled')
                 ),
+                picked_up_at TEXT,
+                delivered_at TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
@@ -110,6 +112,20 @@ def initialize_database() -> None:
                 ON transport_requests(trip_id, status);
             """
         )
+        request_columns = {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(transport_requests)"
+            ).fetchall()
+        }
+        if "picked_up_at" not in request_columns:
+            connection.execute(
+                "ALTER TABLE transport_requests ADD COLUMN picked_up_at TEXT"
+            )
+        if "delivered_at" not in request_columns:
+            connection.execute(
+                "ALTER TABLE transport_requests ADD COLUMN delivered_at TEXT"
+            )
 
 
 def hash_password(password: str) -> str:

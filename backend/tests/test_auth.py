@@ -220,6 +220,24 @@ class TransportRequestShipperIdTests(unittest.TestCase):
         self.assertEqual(request.json()["request"]["shipper_id"], shipper_id)
         self.assertEqual(request.json()["request"]["shipper_name"], "Registered Shipper")
         request_id = request.json()["request"]["request_id"]
+        current_matches = self.client.get(
+            f"/api/requests/{request_id}", headers=shipper_headers
+        ).json()["matching_trips"]
+        self.assertEqual(current_matches[0]["trip_id"], trip_id)
+        second_same_trip_request = self.client.post(
+            "/api/requests",
+            headers=shipper_headers,
+            json={
+                "start": "Malekhu",
+                "end": "Kalimati",
+                "weight": 300,
+                "category": "Industrial items",
+                "item_description": "Machine parts",
+                "departure_date": tomorrow,
+            },
+        )
+        self.assertEqual(second_same_trip_request.status_code, 200)
+        second_same_trip_request_id = second_same_trip_request.json()["request"]["request_id"]
 
         other_shipper = self.client.post(
             "/api/auth/register",
@@ -304,14 +322,80 @@ class TransportRequestShipperIdTests(unittest.TestCase):
             ).json()["request"]["status"],
             "accepted",
         )
+        self.assertEqual(
+            self.client.post(
+                f"/api/trips/{trip_id}/requests/{second_same_trip_request_id}/accept",
+                headers=driver_headers,
+            ).json()["request"]["status"],
+            "accepted",
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/trips/{trip_id}/requests/{request_id}/pickup",
+                headers=driver_headers,
+            ).status_code,
+            409,
+        )
         started_trip = self.client.post(
             f"/api/trips/{trip_id}/start", headers=driver_headers
         )
         self.assertEqual(started_trip.json()["status"], "active")
-        in_transit = self.client.get(
+        still_awaiting_pickup = self.client.get(
             f"/api/requests/{request_id}", headers=shipper_headers
         )
-        self.assertEqual(in_transit.json()["request"]["status"], "in_transit")
+        self.assertEqual(still_awaiting_pickup.json()["request"]["status"], "accepted")
+        self.assertEqual(
+            still_awaiting_pickup.json()["request"]["assigned_driver_id"], driver_id
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/trips/{trip_id}/requests/{request_id}/pickup",
+                headers=other_driver_headers,
+            ).status_code,
+            404,
+        )
+        picked_up = self.client.post(
+            f"/api/trips/{trip_id}/requests/{request_id}/pickup",
+            headers=driver_headers,
+        )
+        self.assertEqual(picked_up.json()["status"], "in_transit")
+        self.assertIsNotNone(picked_up.json()["picked_up_at"])
+        self.assertEqual(
+            self.client.post(
+                f"/api/trips/{trip_id}/requests/{second_same_trip_request_id}/deliver",
+                headers=driver_headers,
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/requests/{second_same_trip_request_id}",
+                headers=shipper_headers,
+            ).json()["request"]["status"],
+            "accepted",
+        )
+        delivered = self.client.post(
+            f"/api/trips/{trip_id}/requests/{request_id}/deliver",
+            headers=driver_headers,
+        )
+        self.assertEqual(delivered.json()["status"], "delivered")
+        self.assertIsNotNone(delivered.json()["delivered_at"])
+        self.assertEqual(
+            self.client.post(
+                f"/api/trips/{trip_id}/complete", headers=driver_headers
+            ).status_code,
+            409,
+        )
+        second_picked_up = self.client.post(
+            f"/api/trips/{trip_id}/requests/{second_same_trip_request_id}/pickup",
+            headers=driver_headers,
+        )
+        self.assertEqual(second_picked_up.json()["status"], "in_transit")
+        second_delivered = self.client.post(
+            f"/api/trips/{trip_id}/requests/{second_same_trip_request_id}/deliver",
+            headers=driver_headers,
+        )
+        self.assertEqual(second_delivered.json()["status"], "delivered")
         completed_trip = self.client.post(
             f"/api/trips/{trip_id}/complete", headers=driver_headers
         )
@@ -327,8 +411,12 @@ class TransportRequestShipperIdTests(unittest.TestCase):
                 "/api/requests", headers=shipper_headers
             )
         self.assertEqual(saved_trips.json()[0]["trip_id"], trip_id)
-        self.assertEqual(saved_requests.json()[0]["request_id"], request_id)
-        self.assertEqual(saved_requests.json()[0]["status"], "delivered")
+        saved_first_request = next(
+            row for row in saved_requests.json() if row["request_id"] == request_id
+        )
+        self.assertEqual(saved_first_request["status"], "delivered")
+        self.assertIsNotNone(saved_first_request["picked_up_at"])
+        self.assertIsNotNone(saved_first_request["delivered_at"])
         self.assertEqual(
             self.client.get("/api/requests", headers=driver_headers).status_code,
             403,

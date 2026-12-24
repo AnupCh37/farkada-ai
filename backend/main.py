@@ -105,9 +105,12 @@ JOIN users u ON u.id = t.driver_user_id
 REQUEST_SELECT = """
 SELECT r.request_id, r.shipper_user_id, u.name, u.shipper_id, r.trip_id,
     r.start, r.end, r.route_json, r.weight, r.category, r.item_description,
-    r.departure_date, r.status, r.created_at, r.updated_at
+    r.departure_date, r.status, r.picked_up_at, r.delivered_at,
+    r.created_at, r.updated_at, assigned_driver.driver_id AS assigned_driver_id
 FROM transport_requests r
 JOIN users u ON u.id = r.shipper_user_id
+LEFT JOIN trips t ON t.trip_id = r.trip_id
+LEFT JOIN users assigned_driver ON assigned_driver.id = t.driver_user_id
 """
 
 
@@ -153,8 +156,11 @@ def _request_from_row(row: sqlite3.Row) -> dict:
         "item_description": row["item_description"],
         "departure_date": row["departure_date"],
         "status": row["status"],
+        "picked_up_at": row["picked_up_at"],
+        "delivered_at": row["delivered_at"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "assigned_driver_id": row["assigned_driver_id"],
     }
 
 
@@ -201,7 +207,7 @@ def _matching_trips(connection: sqlite3.Connection, request: dict) -> list[dict]
         TRIP_SELECT
         + """
         WHERE t.departure_date = ?
-          AND t.status IN ('planned', 'active')
+          AND t.status = 'planned'
         ORDER BY t.created_at
         """,
         (request["departure_date"],),
@@ -414,6 +420,11 @@ def get_transport_request(
         return {
             "request": _public_request(request),
             "trip": _get_trip_capacity(connection, trip) if trip else None,
+            "matching_trips": (
+                _matching_trips(connection, request)
+                if request["status"] == "pending"
+                else []
+            ),
         }
 
 
@@ -522,7 +533,7 @@ def get_trip_requests(
         if trip["status"] == "cancelled":
             return []
 
-        if trip["status"] in ("planned", "active"):
+        if trip["status"] == "planned":
             rows = connection.execute(
                 REQUEST_SELECT
                 + """
@@ -549,7 +560,7 @@ def get_trip_requests(
                 **_public_request(request),
                 "can_accept": (
                     request["status"] == "pending"
-                    and trip["status"] in ("planned", "active")
+                    and trip["status"] == "planned"
                     and capacity >= request["weight"]
                 ),
             })
@@ -569,7 +580,7 @@ def accept_transport_request(
         trip = _get_trip(connection, trip_id)
         if not trip or trip["driver_user_id"] != driver["id"]:
             raise HTTPException(status_code=404, detail="Trip not found.")
-        if trip["status"] not in ("planned", "active"):
+        if trip["status"] != "planned":
             raise HTTPException(status_code=409, detail="This trip is not accepting requests.")
         request = _get_request(connection, request_id)
         if not request:
@@ -598,19 +609,96 @@ def accept_transport_request(
                 detail="Not enough remaining truck capacity for this request.",
             )
 
-        status = "in_transit" if trip["status"] == "active" else "accepted"
         connection.execute(
             """
             UPDATE transport_requests
-            SET status = ?, trip_id = ?, updated_at = CURRENT_TIMESTAMP
+            SET status = 'accepted', trip_id = ?, updated_at = CURRENT_TIMESTAMP
             WHERE request_id = ?
             """,
-            (status, trip_id, request_id),
+            (trip_id, request_id),
         )
         return {
             "request": _public_request(_get_request(connection, request_id)),
             "trip": _get_trip_capacity(connection, trip),
         }
+
+
+def _transition_transport_request(
+    trip_id: str,
+    request_id: str,
+    current_user: dict,
+    action: Literal["pickup", "deliver"],
+) -> dict:
+    driver = _require_account(current_user, "driver")
+    initialize_database()
+    with database_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        trip = _get_trip(connection, trip_id)
+        if not trip or trip["driver_user_id"] != driver["id"]:
+            raise HTTPException(status_code=404, detail="Trip not found.")
+        if trip["status"] != "active":
+            raise HTTPException(
+                status_code=409,
+                detail="Shipment progress can only be updated on an active trip.",
+            )
+        request = _get_request(connection, request_id)
+        if not request or request["trip_id"] != trip_id:
+            raise HTTPException(
+                status_code=404,
+                detail="Shipment is not assigned to this trip.",
+            )
+
+        expected_status = "accepted" if action == "pickup" else "in_transit"
+        if request["status"] != expected_status:
+            milestone = "picked up" if action == "pickup" else "in transit"
+            raise HTTPException(
+                status_code=409,
+                detail=f"Shipment must be {milestone} before it can be marked {action}.",
+            )
+
+        if action == "pickup":
+            connection.execute(
+                """
+                UPDATE transport_requests
+                SET status = 'in_transit', picked_up_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE request_id = ?
+                """,
+                (request_id,),
+            )
+        else:
+            connection.execute(
+                """
+                UPDATE transport_requests
+                SET status = 'delivered', delivered_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE request_id = ?
+                """,
+                (request_id,),
+            )
+        return _public_request(_get_request(connection, request_id))
+
+
+@app.post("/api/trips/{trip_id}/requests/{request_id}/pickup")
+def pickup_transport_request(
+    trip_id: str,
+    request_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    return _transition_transport_request(
+        trip_id, request_id, current_user, "pickup"
+    )
+
+
+@app.post("/api/trips/{trip_id}/requests/{request_id}/deliver")
+def deliver_transport_request(
+    trip_id: str,
+    request_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    return _transition_transport_request(
+        trip_id, request_id, current_user, "deliver"
+    )
 
 
 def _transition_trip(
@@ -636,6 +724,22 @@ def _transition_trip(
                 status_code=409,
                 detail=f"Cannot {action} a trip with status '{trip['status']}'.",
             )
+        if action == "complete":
+            remaining_deliveries = connection.execute(
+                """
+                SELECT COUNT(*) FROM transport_requests
+                WHERE trip_id = ? AND status != 'delivered'
+                """,
+                (trip_id,),
+            ).fetchone()[0]
+            if remaining_deliveries:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Complete each assigned shipment before completing this trip; "
+                        f"{remaining_deliveries} remain."
+                    ),
+                )
         new_status = {
             "start": "active",
             "complete": "completed",
@@ -649,25 +753,7 @@ def _transition_trip(
             """,
             (new_status, trip_id),
         )
-        if action == "start":
-            connection.execute(
-                """
-                UPDATE transport_requests
-                SET status = 'in_transit', updated_at = CURRENT_TIMESTAMP
-                WHERE trip_id = ? AND status = 'accepted'
-                """,
-                (trip_id,),
-            )
-        elif action == "complete":
-            connection.execute(
-                """
-                UPDATE transport_requests
-                SET status = 'delivered', updated_at = CURRENT_TIMESTAMP
-                WHERE trip_id = ? AND status = 'in_transit'
-                """,
-                (trip_id,),
-            )
-        else:
+        if action == "cancel":
             connection.execute(
                 """
                 UPDATE transport_requests
@@ -714,7 +800,7 @@ def match_shipper(
             TRIP_SELECT
             + """
             WHERE t.departure_date >= ?
-              AND t.status IN ('planned', 'active')
+              AND t.status = 'planned'
             """,
             (date.today().isoformat(),),
         ).fetchall()

@@ -37,12 +37,17 @@ interface TransportRequest {
   item_description: string;
   departure_date: string;
   status: "pending" | "accepted" | "in_transit" | "delivered" | "cancelled";
+  trip_id: string | null;
+  picked_up_at: string | null;
+  delivered_at: string | null;
   can_accept: boolean;
 }
 
 interface DriverPanelProps {
   preferredDriverId: string | null;
 }
+
+type TripTab = "current" | "past" | "cancelled";
 
 function localDateString(dayOffset = 0) {
   const date = new Date();
@@ -60,13 +65,16 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   const [requests, setRequests] = useState<TransportRequest[]>([]);
   const [selectedDriverId, setSelectedDriverId] = useState("");
   const [selectedTripId, setSelectedTripId] = useState("");
+  const [tripTab, setTripTab] = useState<TripTab>("current");
   const [start, setStart] = useState("Malekhu");
   const [end, setEnd] = useState("Kalimati");
   const [departureDate, setDepartureDate] = useState(localDateString(1));
   const [loading, setLoading] = useState(true);
+  const [loadingTripRequests, setLoadingTripRequests] = useState(false);
   const [savingTrip, setSavingTrip] = useState(false);
   const [updatingTrip, setUpdatingTrip] = useState(false);
-  const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
+  const [refreshingDashboard, setRefreshingDashboard] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshTrips() {
@@ -77,6 +85,38 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   async function refreshRequests(tripId: string) {
     const data = await apiFetch(`/api/trips/${tripId}/requests`);
     setRequests(data);
+  }
+
+  async function selectTrip(tripId: string) {
+    setSelectedTripId(tripId);
+    setRequests([]);
+    setError(null);
+    setLoadingTripRequests(true);
+    try {
+      await refreshRequests(tripId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load trip requests.");
+    } finally {
+      setLoadingTripRequests(false);
+    }
+  }
+
+  async function refreshDashboard() {
+    setError(null);
+    setRefreshingDashboard(true);
+    setLoadingTripRequests(Boolean(selectedTripId));
+    try {
+      const data = await apiFetch("/api/trips");
+      setTrips(data);
+      if (selectedTripId) {
+        await refreshRequests(selectedTripId);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refresh trip data.");
+    } finally {
+      setRefreshingDashboard(false);
+      setLoadingTripRequests(false);
+    }
   }
 
   useEffect(() => {
@@ -115,6 +155,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
         }),
       });
       await refreshTrips();
+      setTripTab("current");
       setSelectedTripId(trip.trip_id);
       await refreshRequests(trip.trip_id);
     } catch (err) {
@@ -127,7 +168,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   async function acceptRequest(requestId: string) {
     if (!selectedTripId) return;
     setError(null);
-    setAcceptingId(requestId);
+    setProcessingRequestId(requestId);
     try {
       await apiFetch(`/api/trips/${selectedTripId}/requests/${requestId}/accept`, {
         method: "POST",
@@ -136,17 +177,41 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not accept request.");
     } finally {
-      setAcceptingId(null);
+      setProcessingRequestId(null);
+    }
+  }
+
+  async function updateRequestProgress(requestId: string, action: "pickup" | "deliver") {
+    if (!selectedTripId) return;
+    setError(null);
+    setProcessingRequestId(requestId);
+    try {
+      await apiFetch(`/api/trips/${selectedTripId}/requests/${requestId}/${action}`, {
+        method: "POST",
+      });
+      await Promise.all([refreshTrips(), refreshRequests(selectedTripId)]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not mark shipment ${action}.`);
+    } finally {
+      setProcessingRequestId(null);
     }
   }
 
   async function updateTripStatus(action: "start" | "complete" | "cancel") {
     if (!selectedTripId) return;
+    const confirmations = {
+      start: "Start this trip? The trip will become active. Mark each assigned shipment picked up separately when collected.",
+      complete: "Complete this trip? This action is only available after every assigned shipment is marked delivered.",
+      cancel: "Cancel this planned trip? Accepted shipments will be returned to pending.",
+    };
+    if (!window.confirm(confirmations[action])) return;
     setError(null);
     setUpdatingTrip(true);
     try {
       await apiFetch(`/api/trips/${selectedTripId}/${action}`, { method: "POST" });
       await Promise.all([refreshTrips(), refreshRequests(selectedTripId)]);
+      if (action === "complete") setTripTab("past");
+      if (action === "cancel") setTripTab("cancelled");
     } catch (err) {
       setError(err instanceof Error ? err.message : `Could not ${action} trip.`);
     } finally {
@@ -155,7 +220,19 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   }
 
   const driverTrips = trips.filter((trip) => trip.driver_id === selectedDriverId);
-  const selectedTrip = driverTrips.find((trip) => trip.trip_id === selectedTripId);
+  const tripsByTab: Record<TripTab, Trip[]> = {
+    current: driverTrips.filter((trip) => trip.status === "planned" || trip.status === "active"),
+    past: driverTrips.filter((trip) => trip.status === "completed"),
+    cancelled: driverTrips.filter((trip) => trip.status === "cancelled"),
+  };
+  const visibleTrips = tripsByTab[tripTab];
+  const selectedTrip = visibleTrips.find((trip) => trip.trip_id === selectedTripId);
+  const outstandingDeliveries = selectedTrip
+    ? requests.filter(
+        (request) =>
+          request.trip_id === selectedTrip.trip_id && request.status !== "delivered"
+      ).length
+    : 0;
   const usedPct = selectedTrip
     ? Math.min(100, Math.round((selectedTrip.booked_weight / selectedTrip.max_weight) * 100))
     : 0;
@@ -238,38 +315,71 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
       </form>
 
       <section className="space-y-3">
-        <div>
-          <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Published trips</h3>
-          <p className="text-xs text-slate-500">Select a trip to review and accept requests for it.</p>
-        </div>
-        {driverTrips.length > 0 ? (
-          <select
-            value={selectedTripId}
-            onChange={async (event) => {
-              const tripId = event.target.value;
-              setSelectedTripId(tripId);
-              setRequests([]);
-              setError(null);
-              if (tripId) {
-                try {
-                  await refreshRequests(tripId);
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : "Could not load trip requests.");
-                }
-              }
-            }}
-            className="w-full p-2 border rounded-lg text-sm text-slate-900"
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Published trips</h3>
+            <p className="text-xs text-slate-500">Choose a trip card to review its shipments and progress.</p>
+          </div>
+          <button
+            type="button"
+            onClick={refreshDashboard}
+            disabled={refreshingDashboard}
+            className="shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
-            <option value="">Choose a trip</option>
-            {driverTrips.map((trip) => (
-              <option key={trip.trip_id} value={trip.trip_id}>
-                {trip.departure_date} · {trip.start} to {trip.end} · {trip.status}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <p className="text-sm text-slate-600">No trips published yet for this driver.</p>
-        )}
+            {refreshingDashboard ? "Refreshing..." : "Refresh"}
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Trip history">
+          {(["current", "past", "cancelled"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={tripTab === tab}
+              onClick={() => setTripTab(tab)}
+              className={`rounded-lg border px-3 py-2 text-sm font-semibold capitalize ${
+                tripTab === tab
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {tab} <span className="opacity-75">({tripsByTab[tab].length})</span>
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" className="space-y-2">
+          {visibleTrips.length > 0 ? visibleTrips.map((trip) => (
+            <button
+              key={trip.trip_id}
+              type="button"
+              aria-pressed={selectedTripId === trip.trip_id}
+              onClick={() => selectTrip(trip.trip_id)}
+              className={`w-full rounded-xl border p-3 text-left transition ${
+                selectedTripId === trip.trip_id
+                  ? "border-emerald-600 bg-emerald-50"
+                  : "border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <span className="flex items-center justify-between gap-3">
+                <span className="font-semibold text-sm text-slate-900">
+                  {trip.departure_date} · {trip.start} to {trip.end}
+                </span>
+                <span className="text-xs font-semibold capitalize text-slate-600">{trip.status}</span>
+              </span>
+              <span className="mt-1 block text-xs text-slate-500">
+                {trip.trip_id} · {trip.booked_weight} / {trip.max_weight} kg booked
+              </span>
+            </button>
+          )) : (
+            <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">
+              {tripTab === "current"
+                ? "No current or planned trips."
+                : tripTab === "past"
+                  ? "No completed trips yet."
+                  : "No cancelled trips."}
+            </p>
+          )}
+        </div>
       </section>
 
       {selectedTrip && (
@@ -280,6 +390,9 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
               <span className="font-semibold capitalize text-slate-900">{selectedTrip.status}</span>
             </div>
             <p className="font-mono text-xs text-slate-700">{selectedTrip.route.join(" → ")}</p>
+            <p className="text-xs text-slate-500">
+              Starting locks the load list. During the trip, mark each shipment picked up and delivered separately.
+            </p>
             <div>
               <div className="flex justify-between text-xs text-slate-600 mb-1">
                 <span>Payload: {selectedTrip.booked_weight} / {selectedTrip.max_weight} kg ({usedPct}%)</span>
@@ -311,23 +424,33 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                 </>
               )}
               {selectedTrip.status === "active" && (
-                <button
-                  type="button"
-                  onClick={() => updateTripStatus("complete")}
-                  disabled={updatingTrip}
-                  className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
-                >
-                  {updatingTrip ? "Updating..." : "Complete trip"}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => updateTripStatus("complete")}
+                    disabled={updatingTrip || loadingTripRequests || outstandingDeliveries > 0}
+                    className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                  >
+                    {updatingTrip ? "Updating..." : "Complete trip"}
+                  </button>
+                  {outstandingDeliveries > 0 && (
+                    <p className="basis-full text-xs text-amber-700">
+                      Mark all {outstandingDeliveries} assigned shipment(s) delivered before completing the trip.
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </section>
 
           <section className="space-y-3">
             <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">
-              Requests along this route ({requests.length})
+              {selectedTrip.status === "completed" ? "Shipments on this trip" : "Requests along this route"} ({requests.length})
             </h3>
             <div className="space-y-2">
+              {loadingTripRequests && (
+                <p className="text-center py-4 text-sm text-slate-500">Loading trip shipments...</p>
+              )}
               {requests.map((request) => (
                 <div key={request.request_id} className="flex items-center justify-between gap-3 p-3 rounded-xl border">
                   <div>
@@ -337,30 +460,72 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                     <p className="text-xs text-slate-600">
                       {request.shipper_name} ({request.shipper_id}) · {request.request_id} · {request.start} → {request.end}
                     </p>
-                    <p className="text-xs text-slate-500">{request.departure_date}</p>
+                    <p className="text-xs capitalize text-slate-500">
+                      {request.status === "accepted"
+                        ? "Accepted · awaiting pickup"
+                        : request.status === "in_transit"
+                          ? "Picked up · in transit"
+                          : request.status.replace("_", " ")}{" "}
+                      · {request.departure_date}
+                    </p>
+                    {request.picked_up_at && (
+                      <p className="text-xs text-slate-500">Picked up: {request.picked_up_at}</p>
+                    )}
+                    {request.delivered_at && (
+                      <p className="text-xs text-slate-500">Delivered: {request.delivered_at}</p>
+                    )}
                   </div>
-                  {request.status !== "pending" ? (
-                    <span className="shrink-0 text-xs font-semibold capitalize text-emerald-700">
-                      {request.status.replace("_", " ")}
-                    </span>
-                  ) : (
+                  {request.status === "pending" ? (
                     <button
+                      type="button"
                       onClick={() => acceptRequest(request.request_id)}
-                      disabled={!request.can_accept || acceptingId !== null}
+                      disabled={!request.can_accept || processingRequestId !== null}
                       className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
                     >
-                      {acceptingId === request.request_id
+                      {processingRequestId === request.request_id
                         ? "Accepting..."
                         : request.can_accept
                           ? "Accept load"
                           : "Capacity full"}
                     </button>
+                  ) : request.trip_id === selectedTrip.trip_id &&
+                    selectedTrip.status === "active" &&
+                    request.status === "accepted" ? (
+                    <button
+                      type="button"
+                      onClick={() => updateRequestProgress(request.request_id, "pickup")}
+                      disabled={processingRequestId !== null}
+                      className="shrink-0 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                    >
+                      {processingRequestId === request.request_id ? "Updating..." : "Mark picked up"}
+                    </button>
+                  ) : request.trip_id === selectedTrip.trip_id &&
+                    selectedTrip.status === "active" &&
+                    request.status === "in_transit" ? (
+                    <button
+                      type="button"
+                      onClick={() => updateRequestProgress(request.request_id, "deliver")}
+                      disabled={processingRequestId !== null}
+                      className="shrink-0 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                    >
+                      {processingRequestId === request.request_id ? "Updating..." : "Mark delivered"}
+                    </button>
+                  ) : (
+                    <span className="shrink-0 text-xs font-semibold capitalize text-slate-600">
+                      {request.status.replace("_", " ")}
+                    </span>
                   )}
                 </div>
               ))}
               {requests.length === 0 && (
                 <p className="text-sm text-slate-500 text-center py-4">
-                  No shipper requests match this trip&apos;s route and date yet.
+                  {loadingTripRequests
+                    ? ""
+                    : selectedTrip.status === "cancelled"
+                      ? "Accepted shipments were returned to pending when this trip was cancelled."
+                      : selectedTrip.status === "completed"
+                        ? "No shipments were recorded for this trip."
+                        : "No shipper requests match this trip's route and date yet."}
                 </p>
               )}
             </div>

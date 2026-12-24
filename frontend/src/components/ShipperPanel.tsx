@@ -27,6 +27,7 @@ interface TransportRequest {
   request_id: string;
   shipper_id: string;
   status: "pending" | "accepted" | "in_transit" | "delivered" | "cancelled";
+  assigned_driver_id: string | null;
   start: string;
   end: string;
   weight: number;
@@ -35,11 +36,15 @@ interface TransportRequest {
   departure_date: string;
   trip_id: string | null;
   route: string[];
+  picked_up_at: string | null;
+  delivered_at: string | null;
 }
 
 interface AssignedTrip {
+  trip_id: string;
   driver_id: string;
   route: string[];
+  status: string;
 }
 
 interface RequestResult {
@@ -52,6 +57,8 @@ interface ShipperPanelProps {
   shipperName: string;
   shipperId: string;
 }
+
+type ShipmentTab = "current" | "past" | "cancelled";
 
 const SHIPMENT_CATEGORIES = [
   "Chemical goods",
@@ -80,9 +87,10 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
   const [itemDescription, setItemDescription] = useState("");
   const [departureDate, setDepartureDate] = useState(localDateString(1));
   const [result, setResult] = useState<RequestResult | null>(null);
+  const [shipmentTab, setShipmentTab] = useState<ShipmentTab>("current");
   const [loading, setLoading] = useState(false);
   const [loadingRequests, setLoadingRequests] = useState(true);
-  const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [refreshingRequests, setRefreshingRequests] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -144,22 +152,32 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     }
   }
 
-  async function refreshRequestStatus() {
-    if (!result) return;
+  async function refreshDashboard() {
     setError(null);
-    setRefreshingStatus(true);
+    setRefreshingRequests(true);
     try {
-      const status = await apiFetch(`/api/requests/${result.request.request_id}`);
-      setResult({ ...result, request: status.request, assigned_trip: status.trip || undefined });
-      await refreshRequests();
+      const requestId = result?.request.request_id;
+      const [requestData, latestStatus] = await Promise.all([
+        apiFetch("/api/requests"),
+        requestId ? apiFetch(`/api/requests/${requestId}`) : Promise.resolve(null),
+      ]);
+      setRequests(requestData);
+      if (latestStatus && result?.request.request_id === requestId) {
+        setResult({
+          request: latestStatus.request,
+          matching_trips: latestStatus.matching_trips,
+          assigned_trip: latestStatus.trip || undefined,
+        });
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not refresh request status.");
+      setError(err instanceof Error ? err.message : "Could not refresh shipment statuses.");
     } finally {
-      setRefreshingStatus(false);
+      setRefreshingRequests(false);
     }
   }
 
   async function cancelRequest(requestId: string) {
+    if (!window.confirm(`Cancel shipment ${requestId}? This cannot be undone.`)) return;
     setError(null);
     setCancellingId(requestId);
     try {
@@ -177,20 +195,23 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     }
   }
 
+  const requestsByTab: Record<ShipmentTab, TransportRequest[]> = {
+    current: requests.filter(
+      (request) =>
+        request.status === "pending" ||
+        request.status === "accepted" ||
+        request.status === "in_transit"
+    ),
+    past: requests.filter((request) => request.status === "delivered"),
+    cancelled: requests.filter((request) => request.status === "cancelled"),
+  };
+  const visibleRequests = requestsByTab[shipmentTab];
+
   return (
     <div className="max-w-xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
       <div>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-bold text-slate-900">Request Backhaul Transport</h2>
-          <button
-            type="button"
-            onClick={toggleRoadblock}
-            className={`shrink-0 px-3 py-1.5 rounded-lg text-sm font-semibold text-white transition ${
-              blockedEdge ? "bg-emerald-600 hover:bg-emerald-700" : "bg-red-600 hover:bg-red-700"
-            }`}
-          >
-            {blockedEdge ? "Clear Roadblock" : "Simulate Roadblock"}
-          </button>
         </div>
         <p className="text-xs text-slate-500">Shipper ID: {shipperId}</p>
         <p className="mt-1 text-sm text-slate-600">
@@ -200,9 +221,27 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
 
       {blockedEdge && (
         <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-          Active Roadblock: <strong>{blockedEdge[0]} ↔ {blockedEdge[1]}</strong>
+          Simulated roadblock: <strong>{blockedEdge[0]} ↔ {blockedEdge[1]}</strong>
         </div>
       )}
+
+      <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+        <summary className="cursor-pointer text-xs font-semibold text-slate-600">
+          Demo controls
+        </summary>
+        <p className="mt-2 text-xs text-slate-500">
+          Simulate a blocked road for demonstration only. This does not report live traffic.
+        </p>
+        <button
+          type="button"
+          onClick={toggleRoadblock}
+          className={`mt-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition ${
+            blockedEdge ? "bg-emerald-600 hover:bg-emerald-700" : "bg-red-600 hover:bg-red-700"
+          }`}
+        >
+          {blockedEdge ? "Clear simulated roadblock" : "Simulate roadblock"}
+        </button>
+      </details>
 
       {error && (
         <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
@@ -306,14 +345,42 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       </form>
 
       <section className="space-y-3">
-        <div>
+        <div className="flex items-start justify-between gap-3">
           <h3 className="text-sm font-bold uppercase tracking-wide text-slate-700">
             Your shipment requests ({requests.length})
           </h3>
-          {loadingRequests && <p className="mt-1 text-xs text-slate-500">Loading requests...</p>}
+          <div className="flex shrink-0 items-center gap-2">
+            {loadingRequests && <p className="text-xs text-slate-500">Loading...</p>}
+            <button
+              type="button"
+              onClick={refreshDashboard}
+              disabled={refreshingRequests}
+              className="rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              {refreshingRequests ? "Refreshing..." : "Refresh statuses"}
+            </button>
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Shipment history">
+          {(["current", "past", "cancelled"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={shipmentTab === tab}
+              onClick={() => setShipmentTab(tab)}
+              className={`rounded-lg border px-3 py-2 text-sm font-semibold capitalize ${
+                shipmentTab === tab
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {tab} <span className="opacity-75">({requestsByTab[tab].length})</span>
+            </button>
+          ))}
         </div>
         <div className="space-y-2">
-          {requests.map((request) => (
+          {visibleRequests.map((request) => (
             <div key={request.request_id} className="flex items-center justify-between gap-3 rounded-xl border p-3">
               <div>
                 <p className="text-sm font-semibold text-slate-900">
@@ -323,8 +390,23 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                   {request.request_id} · {request.start} → {request.end} · {request.departure_date}
                 </p>
                 <p className="text-xs capitalize text-slate-500">
-                  {request.status.replace("_", " ")}
+                  {request.status === "accepted"
+                    ? "Accepted · awaiting pickup"
+                    : request.status === "in_transit"
+                      ? "Picked up · in transit"
+                      : request.status.replace("_", " ")}
                 </p>
+                {request.assigned_driver_id && (
+                  <p className="text-xs text-slate-600">
+                    Driver {request.assigned_driver_id} · Trip {request.trip_id}
+                  </p>
+                )}
+                {request.picked_up_at && (
+                  <p className="text-xs text-slate-500">Picked up: {request.picked_up_at}</p>
+                )}
+                {request.delivered_at && (
+                  <p className="text-xs text-slate-500">Delivered: {request.delivered_at}</p>
+                )}
               </div>
               {(request.status === "pending" || request.status === "accepted") && (
                 <button
@@ -338,8 +420,14 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
               )}
             </div>
           ))}
-          {!loadingRequests && requests.length === 0 && (
-            <p className="text-sm text-slate-500">You haven&apos;t posted any shipments yet.</p>
+          {!loadingRequests && visibleRequests.length === 0 && (
+            <p className="text-sm text-slate-500">
+              {shipmentTab === "current"
+                ? "No current shipments."
+                : shipmentTab === "past"
+                  ? "No delivered shipments yet."
+                  : "No cancelled shipments."}
+            </p>
           )}
         </div>
       </section>
@@ -366,17 +454,6 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
               </p>
             )}
           </div>
-          {result.request.status !== "delivered" && result.request.status !== "cancelled" && (
-            <button
-              type="button"
-              onClick={refreshRequestStatus}
-              disabled={refreshingStatus}
-              className="px-3 py-1.5 bg-white border rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-            >
-              {refreshingStatus ? "Checking..." : "Refresh request status"}
-            </button>
-          )}
-
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
               Matching planned trips ({result.matching_trips.length})
@@ -404,8 +481,8 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           <div className="pt-3">
             <span className="font-semibold block mb-2">
               {result.matching_trips.length > 0 || result.assigned_trip
-                ? "Live Truck Route Map (Actual Roads):"
-                : "Requested Route Map (Actual Roads):"}
+                ? "Trip route preview (not live truck tracking):"
+                : "Requested route preview:"}
             </span>
             <CorridorMap
               route={
