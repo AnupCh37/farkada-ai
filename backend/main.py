@@ -1,7 +1,7 @@
 from datetime import date
+import json
 import re
 import sqlite3
-from threading import Lock
 from typing import Literal, Optional
 from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Depends
@@ -11,8 +11,10 @@ from pydantic import BaseModel, Field
 from app.auth import (
     authenticate_user,
     create_access_token,
+    database_connection,
     get_current_user,
-    get_registered_drivers,
+    get_registered_user,
+    initialize_database,
     register_user,
 )
 from app.backhaul import get_request_capacity, get_trip_capacity, request_matches_trip
@@ -31,9 +33,6 @@ app.add_middleware(
 
 # Global state for live roadblock simulation
 BLOCKED_EDGE: Optional[tuple] = None
-TRIPS: list[dict] = []
-TRANSPORT_REQUESTS: list[dict] = []
-STATE_LOCK = Lock()
 
 
 class ShipperMatchRequest(BaseModel):
@@ -93,6 +92,133 @@ class TransportRequestCreate(BaseModel):
     ]
     item_description: str = Field(min_length=1, max_length=120)
     departure_date: date
+
+
+TRIP_SELECT = """
+SELECT t.trip_id, t.driver_user_id, u.driver_id, t.start, t.end,
+    t.route_json, t.departure_date, t.starting_weight, t.max_weight,
+    t.status, t.created_at, t.updated_at
+FROM trips t
+JOIN users u ON u.id = t.driver_user_id
+"""
+
+REQUEST_SELECT = """
+SELECT r.request_id, r.shipper_user_id, u.name, u.shipper_id, r.trip_id,
+    r.start, r.end, r.route_json, r.weight, r.category, r.item_description,
+    r.departure_date, r.status, r.created_at, r.updated_at
+FROM transport_requests r
+JOIN users u ON u.id = r.shipper_user_id
+"""
+
+
+def _require_account(current_user: dict, role: str) -> dict:
+    account = get_registered_user(current_user.get("sub", ""))
+    if not account or account["role"] != role:
+        raise HTTPException(
+            status_code=403,
+            detail=f"A registered {role} account is required.",
+        )
+    return account
+
+
+def _trip_from_row(row: sqlite3.Row) -> dict:
+    return {
+        "trip_id": row["trip_id"],
+        "driver_user_id": row["driver_user_id"],
+        "driver_id": row["driver_id"],
+        "start": row["start"],
+        "end": row["end"],
+        "route": json.loads(row["route_json"]),
+        "departure_date": row["departure_date"],
+        "starting_weight": row["starting_weight"],
+        "max_weight": row["max_weight"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _request_from_row(row: sqlite3.Row) -> dict:
+    return {
+        "request_id": row["request_id"],
+        "shipper_user_id": row["shipper_user_id"],
+        "shipper_name": row["name"],
+        "shipper_id": row["shipper_id"],
+        "trip_id": row["trip_id"],
+        "start": row["start"],
+        "end": row["end"],
+        "route": json.loads(row["route_json"]),
+        "weight": row["weight"],
+        "category": row["category"],
+        "item_description": row["item_description"],
+        "departure_date": row["departure_date"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _public_trip(trip: dict) -> dict:
+    return {key: value for key, value in trip.items() if key != "driver_user_id"}
+
+
+def _public_request(request: dict) -> dict:
+    return {
+        key: value for key, value in request.items() if key != "shipper_user_id"
+    }
+
+
+def _get_trip(connection: sqlite3.Connection, trip_id: str) -> Optional[dict]:
+    row = connection.execute(
+        TRIP_SELECT + " WHERE t.trip_id = ?", (trip_id,)
+    ).fetchone()
+    return _trip_from_row(row) if row else None
+
+
+def _get_request(connection: sqlite3.Connection, request_id: str) -> Optional[dict]:
+    row = connection.execute(
+        REQUEST_SELECT + " WHERE r.request_id = ?", (request_id,)
+    ).fetchone()
+    return _request_from_row(row) if row else None
+
+
+def _get_trip_requests(connection: sqlite3.Connection, trip_id: str) -> list[dict]:
+    rows = connection.execute(
+        REQUEST_SELECT + " WHERE r.trip_id = ? ORDER BY r.created_at",
+        (trip_id,),
+    ).fetchall()
+    return [_request_from_row(row) for row in rows]
+
+
+def _get_trip_capacity(connection: sqlite3.Connection, trip: dict) -> dict:
+    return _public_trip(
+        get_trip_capacity(trip, _get_trip_requests(connection, trip["trip_id"]))
+    )
+
+
+def _matching_trips(connection: sqlite3.Connection, request: dict) -> list[dict]:
+    rows = connection.execute(
+        TRIP_SELECT
+        + """
+        WHERE t.departure_date = ?
+          AND t.status IN ('planned', 'active')
+        ORDER BY t.created_at
+        """,
+        (request["departure_date"],),
+    ).fetchall()
+    matches = []
+    for row in rows:
+        trip = _trip_from_row(row)
+        requests = _get_trip_requests(connection, trip["trip_id"])
+        capacity = get_request_capacity(trip, request, requests)
+        if request_matches_trip(request, trip):
+            matches.append({
+                **_public_trip(get_trip_capacity(trip, requests)),
+                "request_capacity": capacity,
+                "can_accept": capacity >= request["weight"],
+            })
+    matches.sort(key=lambda trip: (not trip["can_accept"], -trip["request_capacity"]))
+    return matches
 
 
 def find_syndicate_match(
@@ -179,75 +305,128 @@ def get_corridor():
 
 
 @app.get("/api/drivers")
-def get_drivers():
-    return get_registered_drivers()
+def get_drivers(current_user: dict = Depends(get_current_user)):
+    driver = _require_account(current_user, "driver")
+    return [{
+        "driver_id": driver["driver_id"],
+        "current_weight": 0,
+        "max_weight": driver["load_limit"],
+        "name": driver["name"],
+        "vehicle_id": driver["vehicle_id"],
+        "start": "",
+        "end": "",
+    }]
 
 
 @app.get("/api/trips")
-def get_trips():
-    return [get_trip_capacity(trip, TRANSPORT_REQUESTS) for trip in TRIPS]
+def get_trips(current_user: dict = Depends(get_current_user)):
+    driver = _require_account(current_user, "driver")
+    initialize_database()
+    with database_connection() as connection:
+        rows = connection.execute(
+            TRIP_SELECT + " WHERE t.driver_user_id = ? ORDER BY t.created_at DESC",
+            (driver["id"],),
+        ).fetchall()
+        return [
+            _get_trip_capacity(connection, _trip_from_row(row))
+            for row in rows
+        ]
 
 
 @app.post("/api/trips")
-def create_trip(req: TripCreate):
+def create_trip(
+    req: TripCreate,
+    current_user: dict = Depends(get_current_user),
+):
+    driver = _require_account(current_user, "driver")
+    if req.driver_id != driver["driver_id"]:
+        raise HTTPException(status_code=403, detail="You can only publish your own trips.")
     if req.departure_date < date.today():
         raise HTTPException(status_code=400, detail="Departure date cannot be in the past.")
     if req.start == req.end:
         raise HTTPException(status_code=400, detail="Start and destination cannot be the same.")
 
-    driver = next(
-        (item for item in get_registered_drivers() if item["driver_id"] == req.driver_id),
-        None,
-    )
-    if not driver:
-        raise HTTPException(status_code=404, detail="Driver not found.")
     _, route = shortest_path(req.start, req.end, blocked_edge=BLOCKED_EDGE)
     if not route:
         raise HTTPException(status_code=400, detail="No available road route for these stops.")
 
     trip = {
         "trip_id": f"TRIP-{uuid4().hex[:8].upper()}",
-        "driver_id": req.driver_id,
+        "driver_user_id": driver["id"],
+        "driver_id": driver["driver_id"],
         "start": req.start,
         "end": req.end,
         "route": route,
         "departure_date": req.departure_date.isoformat(),
-        "starting_weight": int(driver["current_weight"]),
-        "max_weight": int(driver["max_weight"]),
+        "starting_weight": 0,
+        "max_weight": driver["load_limit"],
+        "status": "planned",
     }
-    with STATE_LOCK:
-        TRIPS.append(trip)
-    return get_trip_capacity(trip, TRANSPORT_REQUESTS)
+    initialize_database()
+    with database_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO trips (
+                trip_id, driver_user_id, start, end, route_json, departure_date,
+                starting_weight, max_weight, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                trip["trip_id"],
+                driver["id"],
+                trip["start"],
+                trip["end"],
+                json.dumps(route),
+                trip["departure_date"],
+                trip["starting_weight"],
+                trip["max_weight"],
+                trip["status"],
+            ),
+        )
+        return _get_trip_capacity(connection, trip)
 
 
 @app.get("/api/requests")
-def get_transport_requests():
-    return list(TRANSPORT_REQUESTS)
+def get_transport_requests(current_user: dict = Depends(get_current_user)):
+    shipper = _require_account(current_user, "shipper")
+    initialize_database()
+    with database_connection() as connection:
+        rows = connection.execute(
+            REQUEST_SELECT
+            + " WHERE r.shipper_user_id = ? ORDER BY r.created_at DESC",
+            (shipper["id"],),
+        ).fetchall()
+        return [_public_request(_request_from_row(row)) for row in rows]
 
 
 @app.get("/api/requests/{request_id}")
-def get_transport_request(request_id: str):
-    request = next(
-        (item for item in TRANSPORT_REQUESTS if item["request_id"] == request_id),
-        None,
-    )
-    if not request:
-        raise HTTPException(status_code=404, detail="Transport request not found.")
-
-    trip = None
-    if request["trip_id"]:
-        trip = next(
-            (item for item in TRIPS if item["trip_id"] == request["trip_id"]),
-            None,
-        )
-    return {
-        "request": request,
-        "trip": get_trip_capacity(trip, TRANSPORT_REQUESTS) if trip else None,
-    }
+def get_transport_request(
+    request_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    shipper = _require_account(current_user, "shipper")
+    initialize_database()
+    with database_connection() as connection:
+        request = _get_request(connection, request_id)
+        if not request or request["shipper_user_id"] != shipper["id"]:
+            raise HTTPException(status_code=404, detail="Transport request not found.")
+        trip = _get_trip(connection, request["trip_id"]) if request["trip_id"] else None
+        return {
+            "request": _public_request(request),
+            "trip": _get_trip_capacity(connection, trip) if trip else None,
+        }
 
 
 @app.post("/api/requests")
-def create_transport_request(req: TransportRequestCreate):
+def create_transport_request(
+    req: TransportRequestCreate,
+    current_user: dict = Depends(get_current_user),
+):
+    shipper = get_registered_user(current_user["sub"])
+    if not shipper or shipper["role"] != "shipper" or not shipper["shipper_id"]:
+        raise HTTPException(
+            status_code=403, detail="A registered shipper account is required."
+        )
     if req.departure_date < date.today():
         raise HTTPException(status_code=400, detail="Departure date cannot be in the past.")
     if req.start == req.end:
@@ -260,7 +439,9 @@ def create_transport_request(req: TransportRequestCreate):
 
     request = {
         "request_id": f"REQ-{uuid4().hex[:8].upper()}",
-        "shipper_name": req.shipper_name,
+        "shipper_user_id": shipper["id"],
+        "shipper_name": shipper["name"],
+        "shipper_id": shipper["shipper_id"],
         "start": req.start,
         "end": req.end,
         "route": route,
@@ -271,118 +452,282 @@ def create_transport_request(req: TransportRequestCreate):
         "status": "pending",
         "trip_id": None,
     }
-    with STATE_LOCK:
-        TRANSPORT_REQUESTS.append(request)
+    initialize_database()
+    with database_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO transport_requests (
+                request_id, shipper_user_id, trip_id, start, end, route_json,
+                weight, category, item_description, departure_date, status
+            ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            """,
+            (
+                request["request_id"],
+                shipper["id"],
+                req.start,
+                req.end,
+                json.dumps(route),
+                req.weight,
+                req.category,
+                req.item_description.strip(),
+                request["departure_date"],
+            ),
+        )
+        stored_request = _get_request(connection, request["request_id"])
+        return {
+            "request": _public_request(stored_request),
+            "matching_trips": _matching_trips(connection, stored_request),
+        }
 
-    matching_trips = []
-    for trip in TRIPS:
-        if not request_matches_trip(request, trip):
-            continue
-        trip_capacity = get_trip_capacity(trip, TRANSPORT_REQUESTS)
-        request_capacity = get_request_capacity(trip, request, TRANSPORT_REQUESTS)
-        matching_trips.append({
-            **trip_capacity,
-            "request_capacity": request_capacity,
-            "can_accept": request_capacity >= req.weight,
-        })
-    matching_trips.sort(
-        key=lambda trip: (not trip["can_accept"], -trip["request_capacity"])
-    )
-    return {"request": request, "matching_trips": matching_trips}
+
+@app.post("/api/requests/{request_id}/cancel")
+def cancel_transport_request(
+    request_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    shipper = _require_account(current_user, "shipper")
+    initialize_database()
+    with database_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        request = _get_request(connection, request_id)
+        if not request or request["shipper_user_id"] != shipper["id"]:
+            raise HTTPException(status_code=404, detail="Transport request not found.")
+        if request["status"] not in ("pending", "accepted"):
+            raise HTTPException(
+                status_code=409,
+                detail="Only pending or accepted requests can be cancelled.",
+            )
+        connection.execute(
+            """
+            UPDATE transport_requests
+            SET status = 'cancelled', trip_id = NULL, updated_at = CURRENT_TIMESTAMP
+            WHERE request_id = ?
+            """,
+            (request_id,),
+        )
+        return _public_request(_get_request(connection, request_id))
 
 
 @app.get("/api/trips/{trip_id}/requests")
-def get_trip_requests(trip_id: str):
-    trip = next((item for item in TRIPS if item["trip_id"] == trip_id), None)
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found.")
+def get_trip_requests(
+    trip_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    driver = _require_account(current_user, "driver")
+    initialize_database()
+    with database_connection() as connection:
+        trip = _get_trip(connection, trip_id)
+        if not trip or trip["driver_user_id"] != driver["id"]:
+            raise HTTPException(status_code=404, detail="Trip not found.")
+        if trip["status"] == "cancelled":
+            return []
 
-    requests = []
-    for request in TRANSPORT_REQUESTS:
-        if not request_matches_trip(request, trip):
-            continue
-        if request["status"] == "accepted" and request["trip_id"] != trip_id:
-            continue
-        requests.append({
-            **request,
-            "can_accept": (
-                request["status"] == "pending"
-                and get_request_capacity(trip, request, TRANSPORT_REQUESTS)
-                >= request["weight"]
-            ),
-        })
-    return requests
+        if trip["status"] in ("planned", "active"):
+            rows = connection.execute(
+                REQUEST_SELECT
+                + """
+                WHERE (r.status = 'pending' AND r.trip_id IS NULL)
+                   OR r.trip_id = ?
+                ORDER BY r.created_at
+                """,
+                (trip_id,),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                REQUEST_SELECT
+                + " WHERE r.trip_id = ? ORDER BY r.created_at",
+                (trip_id,),
+            ).fetchall()
+        candidates = [_request_from_row(row) for row in rows]
+        assigned_requests = _get_trip_requests(connection, trip_id)
+        result = []
+        for request in candidates:
+            if not request_matches_trip(request, trip):
+                continue
+            capacity = get_request_capacity(trip, request, assigned_requests)
+            result.append({
+                **_public_request(request),
+                "can_accept": (
+                    request["status"] == "pending"
+                    and trip["status"] in ("planned", "active")
+                    and capacity >= request["weight"]
+                ),
+            })
+        return result
 
 
 @app.post("/api/trips/{trip_id}/requests/{request_id}/accept")
-def accept_transport_request(trip_id: str, request_id: str):
-    with STATE_LOCK:
-        trip = next((item for item in TRIPS if item["trip_id"] == trip_id), None)
-        request = next(
-            (item for item in TRANSPORT_REQUESTS if item["request_id"] == request_id),
-            None,
-        )
-        if not trip:
+def accept_transport_request(
+    trip_id: str,
+    request_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    driver = _require_account(current_user, "driver")
+    initialize_database()
+    with database_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        trip = _get_trip(connection, trip_id)
+        if not trip or trip["driver_user_id"] != driver["id"]:
             raise HTTPException(status_code=404, detail="Trip not found.")
+        if trip["status"] not in ("planned", "active"):
+            raise HTTPException(status_code=409, detail="This trip is not accepting requests.")
+        request = _get_request(connection, request_id)
         if not request:
             raise HTTPException(status_code=404, detail="Transport request not found.")
+        if request["status"] in ("accepted", "in_transit") and request["trip_id"] == trip_id:
+            return {
+                "request": _public_request(request),
+                "trip": _get_trip_capacity(connection, trip),
+            }
+        if request["status"] != "pending" or request["trip_id"] is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="This request is not available for acceptance.",
+            )
         if not request_matches_trip(request, trip):
             raise HTTPException(
                 status_code=409,
                 detail="This request does not match the trip route and departure date.",
             )
-        if request["status"] == "accepted":
-            if request["trip_id"] == trip_id:
-                return {
-                    "request": request,
-                    "trip": get_trip_capacity(trip, TRANSPORT_REQUESTS),
-                }
-            raise HTTPException(
-                status_code=409,
-                detail="This request has already been accepted for another trip.",
-            )
 
-        request_capacity = get_request_capacity(trip, request, TRANSPORT_REQUESTS)
+        assigned_requests = _get_trip_requests(connection, trip_id)
+        request_capacity = get_request_capacity(trip, request, assigned_requests)
         if request["weight"] > request_capacity:
             raise HTTPException(
                 status_code=409,
                 detail="Not enough remaining truck capacity for this request.",
             )
 
-        request["status"] = "accepted"
-        request["trip_id"] = trip_id
+        status = "in_transit" if trip["status"] == "active" else "accepted"
+        connection.execute(
+            """
+            UPDATE transport_requests
+            SET status = ?, trip_id = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE request_id = ?
+            """,
+            (status, trip_id, request_id),
+        )
         return {
-            "request": request,
-            "trip": get_trip_capacity(trip, TRANSPORT_REQUESTS),
+            "request": _public_request(_get_request(connection, request_id)),
+            "trip": _get_trip_capacity(connection, trip),
         }
 
 
+def _transition_trip(
+    trip_id: str,
+    current_user: dict,
+    action: Literal["start", "complete", "cancel"],
+) -> dict:
+    driver = _require_account(current_user, "driver")
+    initialize_database()
+    with database_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        trip = _get_trip(connection, trip_id)
+        if not trip or trip["driver_user_id"] != driver["id"]:
+            raise HTTPException(status_code=404, detail="Trip not found.")
+
+        allowed_status = {
+            "start": "planned",
+            "complete": "active",
+            "cancel": "planned",
+        }[action]
+        if trip["status"] != allowed_status:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot {action} a trip with status '{trip['status']}'.",
+            )
+        new_status = {
+            "start": "active",
+            "complete": "completed",
+            "cancel": "cancelled",
+        }[action]
+        connection.execute(
+            """
+            UPDATE trips
+            SET status = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE trip_id = ?
+            """,
+            (new_status, trip_id),
+        )
+        if action == "start":
+            connection.execute(
+                """
+                UPDATE transport_requests
+                SET status = 'in_transit', updated_at = CURRENT_TIMESTAMP
+                WHERE trip_id = ? AND status = 'accepted'
+                """,
+                (trip_id,),
+            )
+        elif action == "complete":
+            connection.execute(
+                """
+                UPDATE transport_requests
+                SET status = 'delivered', updated_at = CURRENT_TIMESTAMP
+                WHERE trip_id = ? AND status = 'in_transit'
+                """,
+                (trip_id,),
+            )
+        else:
+            connection.execute(
+                """
+                UPDATE transport_requests
+                SET status = 'pending', trip_id = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE trip_id = ? AND status = 'accepted'
+                """,
+                (trip_id,),
+            )
+        updated_trip = _get_trip(connection, trip_id)
+        return _get_trip_capacity(connection, updated_trip)
+
+
+@app.post("/api/trips/{trip_id}/start")
+def start_trip(trip_id: str, current_user: dict = Depends(get_current_user)):
+    return _transition_trip(trip_id, current_user, "start")
+
+
+@app.post("/api/trips/{trip_id}/complete")
+def complete_trip(trip_id: str, current_user: dict = Depends(get_current_user)):
+    return _transition_trip(trip_id, current_user, "complete")
+
+
+@app.post("/api/trips/{trip_id}/cancel")
+def cancel_trip(trip_id: str, current_user: dict = Depends(get_current_user)):
+    return _transition_trip(trip_id, current_user, "cancel")
+
+
 @app.post("/api/match")
-def match_shipper(req: ShipperMatchRequest):
+def match_shipper(
+    req: ShipperMatchRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    shipper = _require_account(current_user, "shipper")
     if req.start == req.end:
         raise HTTPException(
             status_code=400,
             detail="Start location and destination cannot be the same.",
         )
 
-    registered_drivers = {
-        driver["driver_id"]: driver for driver in get_registered_drivers()
-    }
+    initialize_database()
     drivers = []
-    for trip in TRIPS:
-        if trip["departure_date"] < date.today().isoformat():
-            continue
-        driver = registered_drivers.get(trip["driver_id"])
-        if not driver:
-            continue
-        trip_capacity = get_trip_capacity(trip, TRANSPORT_REQUESTS)
-        drivers.append({
-            "driver_id": driver["driver_id"],
-            "current_weight": trip_capacity["booked_weight"],
-            "max_weight": trip["max_weight"],
-            "start": trip["start"],
-            "end": trip["end"],
-        })
+    with database_connection() as connection:
+        rows = connection.execute(
+            TRIP_SELECT
+            + """
+            WHERE t.departure_date >= ?
+              AND t.status IN ('planned', 'active')
+            """,
+            (date.today().isoformat(),),
+        ).fetchall()
+        for row in rows:
+            trip = _trip_from_row(row)
+            trip_capacity = _get_trip_capacity(connection, trip)
+            drivers.append({
+                "driver_id": trip["driver_id"],
+                "current_weight": trip_capacity["booked_weight"],
+                "max_weight": trip["max_weight"],
+                "start": trip["start"],
+                "end": trip["end"],
+            })
     best = find_best_driver(req.dict(), drivers, blocked_edge=BLOCKED_EDGE)
 
     recommendation = None
@@ -421,7 +766,7 @@ def match_shipper(req: ShipperMatchRequest):
             recommendation = syndicate["recommended_drop_off"]
 
     return {
-        "shipper": req.dict(),
+        "shipper": {**req.dict(), "shipper_id": shipper["shipper_id"]},
         "blocked_edge": list(BLOCKED_EDGE) if BLOCKED_EDGE else None,
         "best_match": best,
         "recommended_drop_off": recommendation,
@@ -456,6 +801,7 @@ def login(req: LoginRequest):
             "role": user["role"],
             "name": user["name"],
             "driver_id": user.get("driver_id"),
+            "shipper_id": user.get("shipper_id"),
         },
     }
 

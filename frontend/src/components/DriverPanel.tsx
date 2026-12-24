@@ -23,18 +23,20 @@ interface Trip {
   booked_weight: number;
   max_weight: number;
   remaining_capacity: number;
+  status: "planned" | "active" | "completed" | "cancelled";
 }
 
 interface TransportRequest {
   request_id: string;
   shipper_name: string;
+  shipper_id: string;
   start: string;
   end: string;
   weight: number;
   category: string;
   item_description: string;
   departure_date: string;
-  status: "pending" | "accepted";
+  status: "pending" | "accepted" | "in_transit" | "delivered" | "cancelled";
   can_accept: boolean;
 }
 
@@ -63,6 +65,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   const [departureDate, setDepartureDate] = useState(localDateString(1));
   const [loading, setLoading] = useState(true);
   const [savingTrip, setSavingTrip] = useState(false);
+  const [updatingTrip, setUpdatingTrip] = useState(false);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -134,6 +137,20 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
       setError(err instanceof Error ? err.message : "Could not accept request.");
     } finally {
       setAcceptingId(null);
+    }
+  }
+
+  async function updateTripStatus(action: "start" | "complete" | "cancel") {
+    if (!selectedTripId) return;
+    setError(null);
+    setUpdatingTrip(true);
+    try {
+      await apiFetch(`/api/trips/${selectedTripId}/${action}`, { method: "POST" });
+      await Promise.all([refreshTrips(), refreshRequests(selectedTripId)]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not ${action} trip.`);
+    } finally {
+      setUpdatingTrip(false);
     }
   }
 
@@ -246,7 +263,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
             <option value="">Choose a trip</option>
             {driverTrips.map((trip) => (
               <option key={trip.trip_id} value={trip.trip_id}>
-                {trip.driver_id} · {trip.departure_date} · {trip.start} to {trip.end}
+                {trip.departure_date} · {trip.start} to {trip.end} · {trip.status}
               </option>
             ))}
           </select>
@@ -260,7 +277,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
           <section className="p-4 bg-slate-50 border rounded-xl space-y-3">
             <div className="flex justify-between gap-3 text-sm">
               <span className="font-semibold text-slate-700">Trip route · {selectedTrip.departure_date}</span>
-              <span className="font-semibold text-slate-900">{selectedTrip.driver_id}</span>
+              <span className="font-semibold capitalize text-slate-900">{selectedTrip.status}</span>
             </div>
             <p className="font-mono text-xs text-slate-700">{selectedTrip.route.join(" → ")}</p>
             <div>
@@ -271,6 +288,38 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
               <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
                 <div className="h-full bg-emerald-600 transition-all" style={{ width: `${usedPct}%` }} />
               </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {selectedTrip.status === "planned" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => updateTripStatus("start")}
+                    disabled={updatingTrip}
+                    className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                  >
+                    {updatingTrip ? "Updating..." : "Start trip"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateTripStatus("cancel")}
+                    disabled={updatingTrip}
+                    className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                  >
+                    Cancel trip
+                  </button>
+                </>
+              )}
+              {selectedTrip.status === "active" && (
+                <button
+                  type="button"
+                  onClick={() => updateTripStatus("complete")}
+                  disabled={updatingTrip}
+                  className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  {updatingTrip ? "Updating..." : "Complete trip"}
+                </button>
+              )}
             </div>
           </section>
 
@@ -286,12 +335,14 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                       {request.category} · {request.item_description} · {request.weight} kg
                     </p>
                     <p className="text-xs text-slate-600">
-                      {request.shipper_name} · {request.request_id} · {request.start} → {request.end}
+                      {request.shipper_name} ({request.shipper_id}) · {request.request_id} · {request.start} → {request.end}
                     </p>
                     <p className="text-xs text-slate-500">{request.departure_date}</p>
                   </div>
-                  {request.status === "accepted" ? (
-                    <span className="shrink-0 text-xs font-semibold text-emerald-700">Accepted ✓</span>
+                  {request.status !== "pending" ? (
+                    <span className="shrink-0 text-xs font-semibold capitalize text-emerald-700">
+                      {request.status.replace("_", " ")}
+                    </span>
                   ) : (
                     <button
                       onClick={() => acceptRequest(request.request_id)}

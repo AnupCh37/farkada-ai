@@ -52,7 +52,10 @@ export default function SignInPage() {
         <div>
           <p className="text-sm font-bold text-slate-900">{user.name}</p>
           <p className="text-xs capitalize text-slate-500">
-            {user.role} Account {user.driver_id ? `• ${user.driver_id}` : ""}
+            {user.role} Account{" "}
+            {user.driver_id || user.shipper_id
+              ? `• ${user.driver_id || user.shipper_id}`
+              : ""}
           </p>
         </div>
         <button
@@ -64,7 +67,7 @@ export default function SignInPage() {
       </div>
 
       {user.role === "shipper"
-        ? <ShipperPanel shipperName={user.name} />
+        ? <ShipperPanel shipperName={user.name} shipperId={user.shipper_id ?? ""} />
         : <DriverPanel preferredDriverId={user.driver_id ?? null} />}
     </main>
   );

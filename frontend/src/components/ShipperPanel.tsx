@@ -25,7 +25,8 @@ interface TripMatch {
 
 interface TransportRequest {
   request_id: string;
-  status: "pending" | "accepted";
+  shipper_id: string;
+  status: "pending" | "accepted" | "in_transit" | "delivered" | "cancelled";
   start: string;
   end: string;
   weight: number;
@@ -49,6 +50,7 @@ interface RequestResult {
 
 interface ShipperPanelProps {
   shipperName: string;
+  shipperId: string;
 }
 
 const SHIPMENT_CATEGORIES = [
@@ -67,8 +69,9 @@ function localDateString(dayOffset = 0) {
   return `${year}-${month}-${day}`;
 }
 
-export default function ShipperPanel({ shipperName }: ShipperPanelProps) {
+export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelProps) {
   const [nodes, setNodes] = useState<string[]>([]);
+  const [requests, setRequests] = useState<TransportRequest[]>([]);
   const [blockedEdge, setBlockedEdge] = useState<string[] | null>(null);
   const [start, setStart] = useState("Malekhu");
   const [end, setEnd] = useState("Kalimati");
@@ -78,16 +81,25 @@ export default function ShipperPanel({ shipperName }: ShipperPanelProps) {
   const [departureDate, setDepartureDate] = useState(localDateString(1));
   const [result, setResult] = useState<RequestResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingRequests, setLoadingRequests] = useState(true);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  async function refreshRequests() {
+    const data = await apiFetch("/api/requests");
+    setRequests(data);
+  }
+
   useEffect(() => {
-    apiFetch("/api/corridor")
-      .then((data) => {
-        setNodes(data.nodes || []);
-        setBlockedEdge(data.blocked_edge || null);
+    Promise.all([apiFetch("/api/corridor"), apiFetch("/api/requests")])
+      .then(([corridorData, requestData]) => {
+        setNodes(corridorData.nodes || []);
+        setBlockedEdge(corridorData.blocked_edge || null);
+        setRequests(requestData);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Could not load corridor stops."));
+      .catch((err) => setError(err instanceof Error ? err.message : "Could not load shipper data."))
+      .finally(() => setLoadingRequests(false));
   }, []);
 
   async function toggleRoadblock() {
@@ -124,6 +136,7 @@ export default function ShipperPanel({ shipperName }: ShipperPanelProps) {
         }),
       });
       setResult(data);
+      await refreshRequests();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit transport request.");
     } finally {
@@ -138,10 +151,29 @@ export default function ShipperPanel({ shipperName }: ShipperPanelProps) {
     try {
       const status = await apiFetch(`/api/requests/${result.request.request_id}`);
       setResult({ ...result, request: status.request, assigned_trip: status.trip || undefined });
+      await refreshRequests();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not refresh request status.");
     } finally {
       setRefreshingStatus(false);
+    }
+  }
+
+  async function cancelRequest(requestId: string) {
+    setError(null);
+    setCancellingId(requestId);
+    try {
+      const request = await apiFetch(`/api/requests/${requestId}/cancel`, {
+        method: "POST",
+      });
+      await refreshRequests();
+      if (result?.request.request_id === requestId) {
+        setResult({ ...result, request, assigned_trip: undefined });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not cancel shipment request.");
+    } finally {
+      setCancellingId(null);
     }
   }
 
@@ -160,6 +192,7 @@ export default function ShipperPanel({ shipperName }: ShipperPanelProps) {
             {blockedEdge ? "Clear Roadblock" : "Simulate Roadblock"}
           </button>
         </div>
+        <p className="text-xs text-slate-500">Shipper ID: {shipperId}</p>
         <p className="mt-1 text-sm text-slate-600">
           Post your load for a planned trip. Drivers can accept requests that fit their route and remaining capacity.
         </p>
@@ -272,25 +305,68 @@ export default function ShipperPanel({ shipperName }: ShipperPanelProps) {
         </button>
       </form>
 
+      <section className="space-y-3">
+        <div>
+          <h3 className="text-sm font-bold uppercase tracking-wide text-slate-700">
+            Your shipment requests ({requests.length})
+          </h3>
+          {loadingRequests && <p className="mt-1 text-xs text-slate-500">Loading requests...</p>}
+        </div>
+        <div className="space-y-2">
+          {requests.map((request) => (
+            <div key={request.request_id} className="flex items-center justify-between gap-3 rounded-xl border p-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">
+                  {request.category} · {request.item_description} · {request.weight} kg
+                </p>
+                <p className="text-xs text-slate-600">
+                  {request.request_id} · {request.start} → {request.end} · {request.departure_date}
+                </p>
+                <p className="text-xs capitalize text-slate-500">
+                  {request.status.replace("_", " ")}
+                </p>
+              </div>
+              {(request.status === "pending" || request.status === "accepted") && (
+                <button
+                  type="button"
+                  onClick={() => cancelRequest(request.request_id)}
+                  disabled={cancellingId !== null}
+                  className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                >
+                  {cancellingId === request.request_id ? "Cancelling..." : "Cancel"}
+                </button>
+              )}
+            </div>
+          ))}
+          {!loadingRequests && requests.length === 0 && (
+            <p className="text-sm text-slate-500">You haven&apos;t posted any shipments yet.</p>
+          )}
+        </div>
+      </section>
+
       {result && (
         <section className="p-4 bg-slate-50 border rounded-xl space-y-3">
           <div className="text-sm text-slate-800">
-            <p className={`font-semibold ${result.request.status === "accepted" ? "text-emerald-700" : "text-amber-700"}`}>
-              {result.request.status === "accepted"
-                ? `Request ${result.request.request_id} accepted by ${result.assigned_trip?.driver_id || "a driver"}.`
-                : `Request ${result.request.request_id} posted — awaiting a driver.`}
+            <p className={`font-semibold ${result.request.status === "pending" ? "text-amber-700" : "text-emerald-700"}`}>
+              Request {result.request.request_id}: {result.request.status.replace("_", " ")}
+              {result.request.status === "accepted" && result.assigned_trip
+                ? ` by ${result.assigned_trip.driver_id}.`
+                : "."}
             </p>
             <p className="mt-1">
               {result.request.category} · {result.request.item_description} · {result.request.weight} kg:
               {" "}{result.request.start} → {result.request.end} on {result.request.departure_date}
             </p>
-            {result.request.status === "accepted" && result.assigned_trip && (
+            <p className="mt-1 text-xs text-slate-500">
+              Shipper ID: {result.request.shipper_id}
+            </p>
+            {result.assigned_trip && (
               <p className="mt-1 text-xs text-slate-600">
                 Trip route: {result.assigned_trip.route.join(" → ")}
               </p>
             )}
           </div>
-          {result.request.status === "pending" && (
+          {result.request.status !== "delivered" && result.request.status !== "cancelled" && (
             <button
               type="button"
               onClick={refreshRequestStatus}

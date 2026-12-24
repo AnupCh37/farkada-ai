@@ -8,6 +8,7 @@ export interface AuthUser {
   role: "shipper" | "driver";
   name: string;
   driver_id?: string | null;
+  shipper_id?: string | null;
 }
 
 interface LoginPanelProps {

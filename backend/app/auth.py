@@ -19,9 +19,11 @@ security = HTTPBearer()
 
 
 @contextmanager
-def _database_connection() -> Iterator[sqlite3.Connection]:
+def database_connection() -> Iterator[sqlite3.Connection]:
     connection = sqlite3.connect(DATABASE_PATH)
     try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
         with connection:
             yield connection
     finally:
@@ -29,7 +31,7 @@ def _database_connection() -> Iterator[sqlite3.Connection]:
 
 
 def initialize_database() -> None:
-    with _database_connection() as connection:
+    with database_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -43,8 +45,69 @@ def initialize_database() -> None:
                 license_number TEXT,
                 pan_number TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
-                driver_id TEXT UNIQUE
+                driver_id TEXT UNIQUE,
+                shipper_id TEXT
             )
+            """
+        )
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(users)").fetchall()
+        }
+        if "shipper_id" not in columns:
+            connection.execute("ALTER TABLE users ADD COLUMN shipper_id TEXT")
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS users_shipper_id_unique "
+            "ON users(shipper_id)"
+        )
+        shipper_rows = connection.execute(
+            "SELECT id FROM users WHERE role = 'shipper' AND shipper_id IS NULL"
+        ).fetchall()
+        for (user_id,) in shipper_rows:
+            connection.execute(
+                "UPDATE users SET shipper_id = ? WHERE id = ?",
+                (f"SHP-{user_id:05d}", user_id),
+            )
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS trips (
+                trip_id TEXT PRIMARY KEY,
+                driver_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                start TEXT NOT NULL,
+                end TEXT NOT NULL,
+                route_json TEXT NOT NULL,
+                departure_date TEXT NOT NULL,
+                starting_weight REAL NOT NULL,
+                max_weight REAL NOT NULL,
+                status TEXT NOT NULL CHECK (
+                    status IN ('planned', 'active', 'completed', 'cancelled')
+                ),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS trips_driver_status_date
+                ON trips(driver_user_id, status, departure_date);
+
+            CREATE TABLE IF NOT EXISTS transport_requests (
+                request_id TEXT PRIMARY KEY,
+                shipper_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                trip_id TEXT REFERENCES trips(trip_id) ON DELETE SET NULL,
+                start TEXT NOT NULL,
+                end TEXT NOT NULL,
+                route_json TEXT NOT NULL,
+                weight REAL NOT NULL CHECK (weight > 0),
+                category TEXT NOT NULL,
+                item_description TEXT NOT NULL,
+                departure_date TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (
+                    status IN ('pending', 'accepted', 'in_transit', 'delivered', 'cancelled')
+                ),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS requests_shipper_status_date
+                ON transport_requests(shipper_user_id, status, departure_date);
+            CREATE INDEX IF NOT EXISTS requests_trip_status
+                ON transport_requests(trip_id, status);
             """
         )
 
@@ -87,13 +150,13 @@ def register_user(
 ) -> dict:
     normalized_email = email.lower().strip()
     initialize_database()
-    with _database_connection() as connection:
+    with database_connection() as connection:
         cursor = connection.execute(
             """
             INSERT INTO users (
                 email, role, name, phone, vehicle_id, load_limit,
-                license_number, pan_number, password_hash, driver_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                license_number, pan_number, password_hash, driver_id, shipper_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
             """,
             (
                 normalized_email,
@@ -109,21 +172,24 @@ def register_user(
         )
         user_id = cursor.lastrowid
         driver_id = f"DRV-{user_id:05d}" if role == "driver" else None
-        if driver_id:
+        shipper_id = f"SHP-{user_id:05d}" if role == "shipper" else None
+        if driver_id or shipper_id:
             connection.execute(
-                "UPDATE users SET driver_id = ? WHERE id = ?", (driver_id, user_id)
+                "UPDATE users SET driver_id = ?, shipper_id = ? WHERE id = ?",
+                (driver_id, shipper_id, user_id),
             )
         return {
             "email": normalized_email,
             "role": role,
             "name": name.strip(),
             "driver_id": driver_id,
+            "shipper_id": shipper_id,
         }
 
 
 def get_registered_drivers() -> list[dict]:
     initialize_database()
-    with _database_connection() as connection:
+    with database_connection() as connection:
         rows = connection.execute(
             """
             SELECT driver_id, load_limit, name, vehicle_id
@@ -146,25 +212,55 @@ def get_registered_drivers() -> list[dict]:
     ]
 
 
+def get_registered_user(email: str) -> Optional[dict]:
+    initialize_database()
+    with database_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT id, email, role, name, phone, vehicle_id, load_limit,
+                license_number, pan_number, driver_id, shipper_id
+            FROM users
+            WHERE email = ?
+            """,
+            (email.lower().strip(),),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": row[0],
+        "email": row[1],
+        "role": row[2],
+        "name": row[3],
+        "phone": row[4],
+        "vehicle_id": row[5],
+        "load_limit": row[6],
+        "license_number": row[7],
+        "pan_number": row[8],
+        "driver_id": row[9],
+        "shipper_id": row[10],
+    }
+
+
 def authenticate_user(email: str, password: str) -> Optional[dict]:
     normalized_email = email.lower().strip()
     initialize_database()
-    with _database_connection() as connection:
+    with database_connection() as connection:
         row = connection.execute(
             """
-            SELECT email, role, name, driver_id, password_hash
+            SELECT email, role, name, driver_id, shipper_id, password_hash
             FROM users
             WHERE email = ?
             """,
             (normalized_email,),
         ).fetchone()
-    if not row or not verify_password(password, row[4]):
+    if not row or not verify_password(password, row[5]):
         return None
     return {
         "email": row[0],
         "role": row[1],
         "name": row[2],
         "driver_id": row[3],
+        "shipper_id": row[4],
     }
 
 
@@ -174,6 +270,7 @@ def create_access_token(user: dict) -> str:
         "role": user["role"],
         "name": user["name"],
         "driver_id": user.get("driver_id"),
+        "shipper_id": user.get("shipper_id"),
         "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=12),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)

@@ -16,7 +16,9 @@ def get_trip_capacity(trip: dict, requests: list[dict]) -> dict:
     route = trip["route"]
     segment_weights = [trip["starting_weight"] for _ in range(max(0, len(route) - 1))]
     for request in requests:
-        if request["status"] != "accepted" or request["trip_id"] != trip["trip_id"]:
+        if request["status"] not in ("accepted", "in_transit", "delivered"):
+            continue
+        if request["trip_id"] != trip["trip_id"]:
             continue
         if not request_matches_trip(request, trip):
             continue
@@ -45,7 +47,9 @@ def get_request_capacity(trip: dict, candidate: dict, requests: list[dict]) -> f
     for segment_index in range(start_index, end_index):
         segment_weight = trip["starting_weight"]
         for request in requests:
-            if request["status"] != "accepted" or request["trip_id"] != trip["trip_id"]:
+            if request["status"] not in ("accepted", "in_transit", "delivered"):
+                continue
+            if request["trip_id"] != trip["trip_id"]:
                 continue
             if not request_matches_trip(request, trip):
                 continue
