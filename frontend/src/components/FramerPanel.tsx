@@ -26,6 +26,7 @@ export default function FarmerPanel() {
 
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     apiFetch("/api/corridor")
@@ -36,8 +37,24 @@ export default function FarmerPanel() {
       .catch(console.error);
   }, []);
 
+  function handleStartChange(newStart: string) {
+    setStart(newStart);
+    setError(null);
+    if (newStart === end) {
+      const nextValid = nodes.find((n) => n !== newStart);
+      if (nextValid) setEnd(nextValid);
+    }
+  }
+
   async function handleMatch(e: React.FormEvent) {
     e.preventDefault();
+    setError(null);
+
+    if (start === end) {
+      setError("Start location and destination cannot be the same.");
+      return;
+    }
+
     setLoading(true);
     try {
       const data = await apiFetch("/api/match", {
@@ -45,8 +62,9 @@ export default function FarmerPanel() {
         body: JSON.stringify({ start, end, weight: Number(weight), type }),
       });
       setResult(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setError(err?.message || "Failed to find a match.");
     } finally {
       setLoading(false);
     }
@@ -59,7 +77,7 @@ export default function FarmerPanel() {
       body: JSON.stringify(body),
     });
     setBlockedEdge(data.blocked_edge || null);
-    if (result) {
+    if (result && start !== end) {
       const updated = await apiFetch("/api/match", {
         method: "POST",
         body: JSON.stringify({ start, end, weight: Number(weight), type }),
@@ -88,13 +106,19 @@ export default function FarmerPanel() {
         </div>
       )}
 
+      {error && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+          {error}
+        </div>
+      )}
+
       <form onSubmit={handleMatch} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Start Location</label>
             <select
               value={start}
-              onChange={(e) => setStart(e.target.value)}
+              onChange={(e) => handleStartChange(e.target.value)}
               className="w-full p-2 border rounded-lg text-slate-900"
             >
               {nodes.map((n) => (
@@ -106,12 +130,17 @@ export default function FarmerPanel() {
             <label className="block text-sm font-medium text-slate-700 mb-1">Destination</label>
             <select
               value={end}
-              onChange={(e) => setEnd(e.target.value)}
+              onChange={(e) => {
+                setEnd(e.target.value);
+                setError(null);
+              }}
               className="w-full p-2 border rounded-lg text-slate-900"
             >
-              {nodes.map((n) => (
-                <option key={n} value={n}>{n}</option>
-              ))}
+              {nodes
+                .filter((n) => n !== start)
+                .map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
             </select>
           </div>
         </div>
@@ -173,11 +202,40 @@ export default function FarmerPanel() {
                   {result.best_match.driver_route.join(" → ")}
                 </p>
               </div>
+
+              {result.recommended_drop_off && (
+                <div
+                  className={`p-3 rounded-lg border text-xs ${
+                    result.recommended_drop_off.on_exact_corridor
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : "bg-amber-50 border-amber-200 text-amber-900"
+                  }`}
+                >
+                  {result.recommended_drop_off.on_exact_corridor ? (
+                    <>
+                      <strong>Direct Pickup:</strong> Driver passes directly through{" "}
+                      <strong>{result.recommended_drop_off.hub}</strong>.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Nearest Syndicate Hub:</strong> Bring your produce along the{" "}
+                      <span className="text-red-700 font-semibold">red feeder route</span> to{" "}
+                      <strong>{result.recommended_drop_off.hub}</strong> (
+                      {result.recommended_drop_off.distance_from_farmer_km} km away) to load onto{" "}
+                      <strong>{result.best_match.driver_id}</strong> (
+                      <span className="text-emerald-700 font-semibold">green backhaul route</span>).
+                    </>
+                  )}
+                </div>
+              )}
+
               <div className="pt-3">
-                <span className="font-semibold block mb-2">Live Route Map:</span>
+                <span className="font-semibold block mb-2">Live Route Map (Actual Roads):</span>
                 <CorridorMap
-                  route={result.best_match.driver_route}
+                  route={result.recommended_drop_off?.backhaul_route || result.best_match.driver_route}
+                  feederRoute={result.recommended_drop_off?.feeder_route || []}
                   blockedEdge={blockedEdge}
+                  pickupNode={result.recommended_drop_off?.hub || null}
                 />
               </div>
             </>

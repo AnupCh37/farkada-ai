@@ -3,9 +3,9 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 
-// Approximate lat/lng coordinates for Nepal highway corridor nodes
 const NODE_COORDS: Record<string, [number, number]> = {
   Kalimati: [27.6983, 85.2989],
+  Kalanki: [27.6933, 85.2816],
   Naubise: [27.7167, 85.1333],
   Dhading: [27.8667, 84.9],
   Malekhu: [27.8106, 84.8286],
@@ -13,6 +13,7 @@ const NODE_COORDS: Record<string, [number, number]> = {
   Narayangadh: [27.6966, 84.4264],
   Hetauda: [27.4284, 85.0322],
   Palung: [27.6186, 85.0844],
+  Birgunj: [27.0104, 84.8774],
   Pokhara: [28.2096, 83.9856],
   Banepa: [27.6324, 85.5214],
   Dhulikhel: [27.6221, 85.5428],
@@ -22,26 +23,48 @@ const NODE_COORDS: Record<string, [number, number]> = {
 };
 
 interface CorridorMapProps {
-  route: string[];
+  route: string[];              // Green line: backhaul truck route
+  feederRoute?: string[];       // Red line: farmer -> syndicate hub
   blockedEdge: string[] | null;
+  pickupNode?: string | null;
 }
 
-export default function CorridorMap({ route, blockedEdge }: CorridorMapProps) {
+async function fetchRoadGeometry(points: [number, number][]): Promise<[number, number][]> {
+  if (points.length < 2) return points;
+  const coordsStr = points.map(([lat, lng]) => `${lng},${lat}`).join(";");
+  const url = `https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`;
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data.code === "Ok" && data.routes?.[0]?.geometry?.coordinates) {
+      return data.routes[0].geometry.coordinates.map(
+        ([lng, lat]: [number, number]) => [lat, lng]
+      );
+    }
+  } catch (err) {
+    console.warn("OSRM fallback:", err);
+  }
+  return points;
+}
+
+export default function CorridorMap({
+  route,
+  feederRoute = [],
+  blockedEdge,
+  pickupNode,
+}: CorridorMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
-
-    const map = L.map(mapContainerRef.current).setView([27.7, 84.9], 9);
+    const map = L.map(mapContainerRef.current).setView([27.5, 84.9], 8);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors",
     }).addTo(map);
-
     mapRef.current = map;
     layerGroupRef.current = L.layerGroup().addTo(map);
-
     return () => {
       map.remove();
       mapRef.current = null;
@@ -53,61 +76,111 @@ export default function CorridorMap({ route, blockedEdge }: CorridorMapProps) {
     const map = mapRef.current;
     if (!group || !map) return;
 
-    group.clearLayers();
+    let cancelled = false;
 
-    // 1. Draw the blocked road segment in dashed red
-    if (blockedEdge && blockedEdge.length === 2) {
-      const a = NODE_COORDS[blockedEdge[0]];
-      const b = NODE_COORDS[blockedEdge[1]];
-      if (a && b) {
-        L.polyline([a, b], {
+    async function draw() {
+      group!.clearLayers();
+      const allBounds: [number, number][] = [];
+
+      // 1. Blocked edge (dashed dark red)
+      if (blockedEdge && blockedEdge.length === 2) {
+        const a = NODE_COORDS[blockedEdge[0]];
+        const b = NODE_COORDS[blockedEdge[1]];
+        if (a && b) {
+          const blockedRoad = await fetchRoadGeometry([a, b]);
+          if (cancelled) return;
+          L.polyline(blockedRoad, {
+            color: "#991b1b",
+            weight: 6,
+            dashArray: "10, 8",
+          })
+            .bindTooltip(`BLOCKED: ${blockedEdge[0]} ↔ ${blockedEdge[1]}`)
+            .addTo(group!);
+        }
+      }
+
+      // 2. Leg 1: Feeder route (SOLID RED) — Farmer brings produce to Syndicate Hub
+      const feederPts = feederRoute.map((n) => NODE_COORDS[n]).filter(Boolean);
+      if (feederPts.length >= 2) {
+        const feederRoad = await fetchRoadGeometry(feederPts);
+        if (cancelled) return;
+        L.polyline(feederRoad, {
           color: "#dc2626",
           weight: 5,
-          dashArray: "8, 8",
+          opacity: 0.95,
         })
-          .bindTooltip(`BLOCKED: ${blockedEdge[0]} ↔ ${blockedEdge[1]}`)
-          .addTo(group);
+          .bindTooltip("Bring produce here (First-mile to Syndicate Hub)")
+          .addTo(group!);
+        allBounds.push(...feederRoad);
       }
+
+      // 3. Leg 2: Backhaul truck route (SOLID GREEN) — Hub to Destination
+      const routePts = route.map((n) => NODE_COORDS[n]).filter(Boolean);
+      if (routePts.length >= 2) {
+        const backhaulRoad = await fetchRoadGeometry(routePts);
+        if (cancelled) return;
+        L.polyline(backhaulRoad, {
+          color: "#059669",
+          weight: 5,
+          opacity: 0.95,
+        })
+          .bindTooltip("Backhaul truck route (Available space)")
+          .addTo(group!);
+        allBounds.push(...backhaulRoad);
+      }
+
+      if (allBounds.length > 0) {
+        map!.fitBounds(L.latLngBounds(allBounds), { padding: [40, 40] });
+      }
+
+      // 4. Markers for Feeder Start (Farmer)
+      if (feederRoute.length > 0) {
+        const startCoord = NODE_COORDS[feederRoute[0]];
+        if (startCoord) {
+          L.circleMarker(startCoord, {
+            radius: 9,
+            fillColor: "#dc2626",
+            color: "#fff",
+            weight: 2,
+            fillOpacity: 1,
+          })
+            .bindPopup(`<strong>${feederRoute[0]}</strong><br/>Farmer Origin (Start)`)
+            .addTo(group!);
+        }
+      }
+
+      // 5. Markers for Backhaul Route + Syndicate Hub (Amber)
+      route.forEach((node, idx) => {
+        const coord = NODE_COORDS[node];
+        if (!coord) return;
+        const isHub = pickupNode && node === pickupNode;
+        const isEnd = idx === route.length - 1;
+
+        L.circleMarker(coord, {
+          radius: isHub ? 10 : isEnd ? 8 : 5,
+          fillColor: isHub ? "#f59e0b" : isEnd ? "#047857" : "#10b981",
+          color: "#fff",
+          weight: 2,
+          fillOpacity: 1,
+        })
+          .bindPopup(
+            `<strong>${node}</strong><br/>${
+              isHub
+                ? "Syndicate / Transfer Hub"
+                : isEnd
+                ? "Final Destination"
+                : `Truck Stop #${idx}`
+            }`
+          )
+          .addTo(group!);
+      });
     }
 
-    // 2. Draw the matched driver's route in emerald green
-    const routePoints: [number, number][] = route
-      .map((node) => NODE_COORDS[node])
-      .filter(Boolean);
-
-    if (routePoints.length >= 2) {
-      const polyline = L.polyline(routePoints, {
-        color: "#059669",
-        weight: 6,
-        opacity: 0.9,
-      }).addTo(group);
-
-      map.fitBounds(polyline.getBounds(), { padding: [40, 40] });
-    }
-
-    // 3. Draw markers for every stop along the route
-    route.forEach((node, idx) => {
-      const coord = NODE_COORDS[node];
-      if (!coord) return;
-
-      const isStart = idx === 0;
-      const isEnd = idx === route.length - 1;
-
-      L.circleMarker(coord, {
-        radius: isStart || isEnd ? 8 : 5,
-        fillColor: isStart ? "#2563eb" : isEnd ? "#dc2626" : "#059669",
-        color: "#ffffff",
-        weight: 2,
-        fillOpacity: 1,
-      })
-        .bindPopup(
-          `<strong>${node}</strong><br/>${
-            isStart ? "Start" : isEnd ? "Destination" : `Stop #${idx}`
-          }`
-        )
-        .addTo(group);
-    });
-  }, [route, blockedEdge]);
+    draw();
+    return () => {
+      cancelled = true;
+    };
+  }, [route, feederRoute, blockedEdge, pickupNode]);
 
   return (
     <div
