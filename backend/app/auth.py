@@ -3,8 +3,9 @@ import hashlib
 import hmac
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 import jwt
 from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -16,25 +17,19 @@ PASSWORD_HASH_ITERATIONS = 310_000
 
 security = HTTPBearer()
 
-# Demo users (password is hashed or kept simple for the MVP)
-USERS = {
-    "shipper@farkada.ai": {
-        "password": "password123",
-        "role": "shipper",
-        "name": "Sita Gurung",
-        "location": "Malekhu",
-    },
-    "driver@farkada.ai": {
-        "password": "password123",
-        "role": "driver",
-        "name": "Ram Thapa",
-        "driver_id": "DRV-025",
-    },
-}
+
+@contextmanager
+def _database_connection() -> Iterator[sqlite3.Connection]:
+    connection = sqlite3.connect(DATABASE_PATH)
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def initialize_database() -> None:
-    with sqlite3.connect(DATABASE_PATH) as connection:
+    with _database_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -91,10 +86,8 @@ def register_user(
     password: str,
 ) -> dict:
     normalized_email = email.lower().strip()
-    if normalized_email in USERS:
-        raise sqlite3.IntegrityError("Email belongs to a demo account.")
     initialize_database()
-    with sqlite3.connect(DATABASE_PATH) as connection:
+    with _database_connection() as connection:
         cursor = connection.execute(
             """
             INSERT INTO users (
@@ -115,7 +108,7 @@ def register_user(
             ),
         )
         user_id = cursor.lastrowid
-        driver_id = f"DRV-REG-{user_id:06d}" if role == "driver" else None
+        driver_id = f"DRV-{user_id:05d}" if role == "driver" else None
         if driver_id:
             connection.execute(
                 "UPDATE users SET driver_id = ? WHERE id = ?", (driver_id, user_id)
@@ -130,7 +123,7 @@ def register_user(
 
 def get_registered_drivers() -> list[dict]:
     initialize_database()
-    with sqlite3.connect(DATABASE_PATH) as connection:
+    with _database_connection() as connection:
         rows = connection.execute(
             """
             SELECT driver_id, load_limit, name, vehicle_id
@@ -155,12 +148,8 @@ def get_registered_drivers() -> list[dict]:
 
 def authenticate_user(email: str, password: str) -> Optional[dict]:
     normalized_email = email.lower().strip()
-    demo_user = USERS.get(normalized_email)
-    if demo_user and demo_user["password"] == password:
-        return {"email": normalized_email, **demo_user}
-
     initialize_database()
-    with sqlite3.connect(DATABASE_PATH) as connection:
+    with _database_connection() as connection:
         row = connection.execute(
             """
             SELECT email, role, name, driver_id, password_hash

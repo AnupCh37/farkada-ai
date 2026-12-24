@@ -2,7 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from main import ShipperMatchRequest, TransportRequestCreate, get_shippers
+from main import ShipperMatchRequest, TransportRequestCreate
 
 
 class ShipperSchemaTests(unittest.TestCase):
@@ -45,24 +45,6 @@ class ShipperSchemaTests(unittest.TestCase):
                 start="Malekhu",
                 end="Kalimati",
             )
-
-    def test_shippers_endpoint_data_uses_renamed_fields(self):
-        shippers = get_shippers()
-
-        self.assertTrue(shippers)
-        self.assertEqual(
-            set(shippers[0]),
-            {
-                "shipper_id",
-                "corridor",
-                "weight",
-                "category",
-                "item_description",
-                "start",
-                "end",
-            },
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

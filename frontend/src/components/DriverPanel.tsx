@@ -168,27 +168,6 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
 
       <form onSubmit={publishTrip} className="p-4 bg-slate-50 border rounded-xl space-y-4">
         <h3 className="font-bold text-slate-800">Publish a planned trip</h3>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Driver</label>
-          <select
-            value={selectedDriverId}
-            onChange={(event) => {
-              setSelectedDriverId(event.target.value);
-              setSelectedTripId("");
-              setRequests([]);
-            }}
-            className="w-full p-2 border rounded-lg text-slate-900"
-            required
-          >
-            {drivers.map((driver) => (
-              <option key={driver.driver_id} value={driver.driver_id}>
-                {driver.name || driver.driver_id}
-                {driver.vehicle_id ? ` · ${driver.vehicle_id}` : ""}
-                {` · ${driver.max_weight} kg truck`}
-              </option>
-            ))}
-          </select>
-        </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Route starts at</label>

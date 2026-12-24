@@ -4,7 +4,6 @@ import sqlite3
 from threading import Lock
 from typing import Literal, Optional
 from uuid import uuid4
-import pandas as pd
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -29,10 +28,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Load sample drivers and shippers into memory for the MVP
-drivers_df = pd.read_csv("app/sample_drivers.csv")
-shippers_df = pd.read_csv("app/sample_shippers.csv")
 
 # Global state for live roadblock simulation
 BLOCKED_EDGE: Optional[tuple] = None
@@ -185,12 +180,7 @@ def get_corridor():
 
 @app.get("/api/drivers")
 def get_drivers():
-    return drivers_df.to_dict(orient="records") + get_registered_drivers()
-
-
-@app.get("/api/shippers")
-def get_shippers():
-    return shippers_df.to_dict(orient="records")
+    return get_registered_drivers()
 
 
 @app.get("/api/trips")
@@ -206,11 +196,7 @@ def create_trip(req: TripCreate):
         raise HTTPException(status_code=400, detail="Start and destination cannot be the same.")
 
     driver = next(
-        (
-            item
-            for item in drivers_df.to_dict(orient="records") + get_registered_drivers()
-            if item["driver_id"] == req.driver_id
-        ),
+        (item for item in get_registered_drivers() if item["driver_id"] == req.driver_id),
         None,
     )
     if not driver:
@@ -379,7 +365,24 @@ def match_shipper(req: ShipperMatchRequest):
             detail="Start location and destination cannot be the same.",
         )
 
-    drivers = drivers_df.to_dict(orient="records")
+    registered_drivers = {
+        driver["driver_id"]: driver for driver in get_registered_drivers()
+    }
+    drivers = []
+    for trip in TRIPS:
+        if trip["departure_date"] < date.today().isoformat():
+            continue
+        driver = registered_drivers.get(trip["driver_id"])
+        if not driver:
+            continue
+        trip_capacity = get_trip_capacity(trip, TRANSPORT_REQUESTS)
+        drivers.append({
+            "driver_id": driver["driver_id"],
+            "current_weight": trip_capacity["booked_weight"],
+            "max_weight": trip["max_weight"],
+            "start": trip["start"],
+            "end": trip["end"],
+        })
     best = find_best_driver(req.dict(), drivers, blocked_edge=BLOCKED_EDGE)
 
     recommendation = None

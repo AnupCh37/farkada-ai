@@ -63,7 +63,7 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="shipper@farkada.ai"
+            placeholder="you@example.com"
             className="w-full p-2.5 border rounded-lg text-slate-900"
             required
           />
@@ -88,27 +88,6 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
         </button>
       </form>
 
-      <div className="pt-4 border-t space-y-2">
-        <p className="text-xs font-semibold text-slate-500 text-center uppercase tracking-wide">
-          Quick Demo Login
-        </p>
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => submitLogin("shipper@farkada.ai", "password123")}
-            className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-sm font-semibold rounded-lg transition"
-          >
-            Login as Shipper
-          </button>
-          <button
-            type="button"
-            onClick={() => submitLogin("driver@farkada.ai", "password123")}
-            className="py-2 px-3 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-sm font-semibold rounded-lg transition"
-          >
-            Login as Driver
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
