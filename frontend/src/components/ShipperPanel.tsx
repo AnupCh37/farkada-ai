@@ -1,8 +1,10 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { apiFetch } from "@/lib/api";
+import { subscribeToDataChanges } from "@/lib/events";
+import type { LiveUpdatesStatus } from "@/lib/events";
 
 const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
   ssr: false,
@@ -90,7 +92,8 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
   const [shipmentTab, setShipmentTab] = useState<ShipmentTab>("current");
   const [loading, setLoading] = useState(false);
   const [loadingRequests, setLoadingRequests] = useState(true);
-  const [refreshingRequests, setRefreshingRequests] = useState(false);
+  const [liveUpdatesStatus, setLiveUpdatesStatus] = useState<LiveUpdatesStatus>("connecting");
+  const [liveUpdatesMessage, setLiveUpdatesMessage] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -152,29 +155,41 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     }
   }
 
-  async function refreshDashboard() {
+  const latestRequestId = result?.request.request_id;
+  const refreshDashboard = useCallback(async () => {
     setError(null);
-    setRefreshingRequests(true);
     try {
-      const requestId = result?.request.request_id;
       const [requestData, latestStatus] = await Promise.all([
         apiFetch("/api/requests"),
-        requestId ? apiFetch(`/api/requests/${requestId}`) : Promise.resolve(null),
+        latestRequestId
+          ? apiFetch(`/api/requests/${latestRequestId}`)
+          : Promise.resolve(null),
       ]);
       setRequests(requestData);
-      if (latestStatus && result?.request.request_id === requestId) {
-        setResult({
-          request: latestStatus.request,
-          matching_trips: latestStatus.matching_trips,
-          assigned_trip: latestStatus.trip || undefined,
-        });
+      if (latestStatus && latestRequestId) {
+        setResult((currentResult) =>
+          currentResult?.request.request_id === latestRequestId
+            ? {
+                request: latestStatus.request,
+                matching_trips: latestStatus.matching_trips,
+                assigned_trip: latestStatus.trip || undefined,
+              }
+            : currentResult
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not refresh shipment statuses.");
-    } finally {
-      setRefreshingRequests(false);
     }
-  }
+  }, [latestRequestId]);
+
+  useEffect(
+    () =>
+      subscribeToDataChanges(refreshDashboard, (status, message) => {
+        setLiveUpdatesStatus(status);
+        setLiveUpdatesMessage(message || null);
+      }),
+    [refreshDashboard]
+  );
 
   async function cancelRequest(requestId: string) {
     if (!window.confirm(`Cancel shipment ${requestId}? This cannot be undone.`)) return;
@@ -216,6 +231,16 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
         <p className="text-xs text-slate-500">Shipper ID: {shipperId}</p>
         <p className="mt-1 text-sm text-slate-600">
           Post your load for a planned trip. Drivers can accept requests that fit their route and remaining capacity.
+        </p>
+        <p className="mt-1 text-xs text-slate-500" role="status" aria-live="polite">
+          {liveUpdatesStatus === "connected"
+            ? "Live updates connected."
+            : liveUpdatesStatus === "paused"
+              ? "Live updates paused while this tab is hidden."
+              : liveUpdatesStatus === "connecting"
+                ? "Connecting to live updates..."
+                : "Reconnecting to live updates..."}
+          {liveUpdatesMessage ? ` ${liveUpdatesMessage}` : ""}
         </p>
       </div>
 
@@ -349,17 +374,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           <h3 className="text-sm font-bold uppercase tracking-wide text-slate-700">
             Your shipment requests ({requests.length})
           </h3>
-          <div className="flex shrink-0 items-center gap-2">
-            {loadingRequests && <p className="text-xs text-slate-500">Loading...</p>}
-            <button
-              type="button"
-              onClick={refreshDashboard}
-              disabled={refreshingRequests}
-              className="rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-            >
-              {refreshingRequests ? "Refreshing..." : "Refresh statuses"}
-            </button>
-          </div>
+          {loadingRequests && <p className="shrink-0 text-xs text-slate-500">Loading...</p>}
         </div>
         <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Shipment history">
           {(["current", "past", "cancelled"] as const).map((tab) => (

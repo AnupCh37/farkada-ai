@@ -1,4 +1,5 @@
-from datetime import date
+import asyncio
+from datetime import date, datetime, timezone
 import json
 import re
 import sqlite3
@@ -6,6 +7,7 @@ from typing import Literal, Optional
 from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.auth import (
@@ -18,6 +20,7 @@ from app.auth import (
     register_user,
 )
 from app.backhaul import get_request_capacity, get_trip_capacity, request_matches_trip
+from app.events import event_hub
 from app.graph import ROAD_GRAPH, shortest_path
 from app.matcher import find_best_driver
 
@@ -227,6 +230,42 @@ def _matching_trips(connection: sqlite3.Connection, request: dict) -> list[dict]
     return matches
 
 
+def _matching_driver_user_ids(
+    connection: sqlite3.Connection, request: dict
+) -> list[int]:
+    rows = connection.execute(
+        TRIP_SELECT
+        + """
+        WHERE t.departure_date = ?
+          AND t.status = 'planned'
+        """,
+        (request["departure_date"],),
+    ).fetchall()
+    return [
+        trip["driver_user_id"]
+        for trip in (_trip_from_row(row) for row in rows)
+        if request_matches_trip(request, trip)
+    ]
+
+
+def _pending_shipper_ids_for_trip(
+    connection: sqlite3.Connection, trip: dict
+) -> list[int]:
+    rows = connection.execute(
+        REQUEST_SELECT
+        + """
+        WHERE r.status = 'pending'
+          AND r.departure_date = ?
+        """,
+        (trip["departure_date"],),
+    ).fetchall()
+    return [
+        request["shipper_user_id"]
+        for request in (_request_from_row(row) for row in rows)
+        if request_matches_trip(request, trip)
+    ]
+
+
 def find_syndicate_match(
     req: ShipperMatchRequest, drivers: list, blocked_edge: Optional[tuple] = None
 ):
@@ -299,6 +338,45 @@ def find_syndicate_match(
 @app.get("/")
 def root():
     return {"status": "ok", "service": "Farkada AI Backend"}
+
+
+@app.get("/api/events")
+async def subscribe_to_events(current_user: dict = Depends(get_current_user)):
+    account = get_registered_user(current_user.get("sub", ""))
+    if not account:
+        raise HTTPException(status_code=401, detail="A registered account is required.")
+
+    async def stream_events():
+        subscription = event_hub.subscribe(account["id"])
+        try:
+            yield "event: connected\ndata: {}\n\n"
+            while True:
+                token_expires_in = current_user["exp"] - datetime.now(
+                    timezone.utc
+                ).timestamp()
+                if token_expires_in <= 0:
+                    return
+                try:
+                    await asyncio.wait_for(
+                        subscription.queue.get(),
+                        timeout=min(20, token_expires_in),
+                    )
+                    yield "event: data_changed\ndata: {}\n\n"
+                except asyncio.TimeoutError:
+                    if token_expires_in <= 20:
+                        return
+                    yield ": keep-alive\n\n"
+        finally:
+            event_hub.unsubscribe(subscription)
+
+    return StreamingResponse(
+        stream_events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/api/corridor")
@@ -389,7 +467,10 @@ def create_trip(
                 trip["status"],
             ),
         )
-        return _get_trip_capacity(connection, trip)
+        result = _get_trip_capacity(connection, trip)
+        shipper_user_ids = _pending_shipper_ids_for_trip(connection, trip)
+    event_hub.publish([driver["id"], *shipper_user_ids])
+    return result
 
 
 @app.get("/api/requests")
@@ -485,10 +566,13 @@ def create_transport_request(
             ),
         )
         stored_request = _get_request(connection, request["request_id"])
-        return {
+        result = {
             "request": _public_request(stored_request),
             "matching_trips": _matching_trips(connection, stored_request),
         }
+        driver_user_ids = _matching_driver_user_ids(connection, stored_request)
+    event_hub.publish([shipper["id"], *driver_user_ids])
+    return result
 
 
 @app.post("/api/requests/{request_id}/cancel")
@@ -508,6 +592,13 @@ def cancel_transport_request(
                 status_code=409,
                 detail="Only pending or accepted requests can be cancelled.",
             )
+        recipient_ids = [shipper["id"]]
+        if request["trip_id"]:
+            assigned_trip = _get_trip(connection, request["trip_id"])
+            if assigned_trip:
+                recipient_ids.append(assigned_trip["driver_user_id"])
+        else:
+            recipient_ids.extend(_matching_driver_user_ids(connection, request))
         connection.execute(
             """
             UPDATE transport_requests
@@ -516,7 +607,9 @@ def cancel_transport_request(
             """,
             (request_id,),
         )
-        return _public_request(_get_request(connection, request_id))
+        result = _public_request(_get_request(connection, request_id))
+    event_hub.publish(recipient_ids)
+    return result
 
 
 @app.get("/api/trips/{trip_id}/requests")
@@ -617,10 +710,13 @@ def accept_transport_request(
             """,
             (trip_id, request_id),
         )
-        return {
+        result = {
             "request": _public_request(_get_request(connection, request_id)),
             "trip": _get_trip_capacity(connection, trip),
         }
+        shipper_user_id = request["shipper_user_id"]
+    event_hub.publish([driver["id"], shipper_user_id])
+    return result
 
 
 def _transition_transport_request(
@@ -676,7 +772,10 @@ def _transition_transport_request(
                 """,
                 (request_id,),
             )
-        return _public_request(_get_request(connection, request_id))
+        result = _public_request(_get_request(connection, request_id))
+        shipper_user_id = request["shipper_user_id"]
+    event_hub.publish([driver["id"], shipper_user_id])
+    return result
 
 
 @app.post("/api/trips/{trip_id}/requests/{request_id}/pickup")
@@ -713,6 +812,7 @@ def _transition_trip(
         trip = _get_trip(connection, trip_id)
         if not trip or trip["driver_user_id"] != driver["id"]:
             raise HTTPException(status_code=404, detail="Trip not found.")
+        assigned_requests = _get_trip_requests(connection, trip_id)
 
         allowed_status = {
             "start": "planned",
@@ -763,7 +863,16 @@ def _transition_trip(
                 (trip_id,),
             )
         updated_trip = _get_trip(connection, trip_id)
-        return _get_trip_capacity(connection, updated_trip)
+        result = _get_trip_capacity(connection, updated_trip)
+        recipient_ids = [
+            driver["id"],
+            *(request["shipper_user_id"] for request in assigned_requests),
+        ]
+        if action == "cancel":
+            for request in assigned_requests:
+                recipient_ids.extend(_matching_driver_user_ids(connection, request))
+    event_hub.publish(recipient_ids)
+    return result
 
 
 @app.post("/api/trips/{trip_id}/start")

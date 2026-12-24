@@ -1,7 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { subscribeToDataChanges } from "@/lib/events";
+import type { LiveUpdatesStatus } from "@/lib/events";
 
 interface Driver {
   driver_id: string;
@@ -74,7 +76,8 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   const [savingTrip, setSavingTrip] = useState(false);
   const [updatingTrip, setUpdatingTrip] = useState(false);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
-  const [refreshingDashboard, setRefreshingDashboard] = useState(false);
+  const [liveUpdatesStatus, setLiveUpdatesStatus] = useState<LiveUpdatesStatus>("connecting");
+  const [liveUpdatesMessage, setLiveUpdatesMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshTrips() {
@@ -101,9 +104,8 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
     }
   }
 
-  async function refreshDashboard() {
+  const refreshDashboard = useCallback(async () => {
     setError(null);
-    setRefreshingDashboard(true);
     setLoadingTripRequests(Boolean(selectedTripId));
     try {
       const data = await apiFetch("/api/trips");
@@ -114,10 +116,9 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not refresh trip data.");
     } finally {
-      setRefreshingDashboard(false);
       setLoadingTripRequests(false);
     }
-  }
+  }, [selectedTripId]);
 
   useEffect(() => {
     Promise.all([
@@ -139,6 +140,15 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load driver data."))
       .finally(() => setLoading(false));
   }, [preferredDriverId]);
+
+  useEffect(
+    () =>
+      subscribeToDataChanges(refreshDashboard, (status, message) => {
+        setLiveUpdatesStatus(status);
+        setLiveUpdatesMessage(message || null);
+      }),
+    [refreshDashboard]
+  );
 
   async function publishTrip(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -252,6 +262,16 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
         <p className="mt-1 text-sm text-slate-600">
           Publish your planned route, then choose shipper loads that fit your trip and truck.
         </p>
+        <p className="mt-1 text-xs text-slate-500" role="status" aria-live="polite">
+          {liveUpdatesStatus === "connected"
+            ? "Live updates connected."
+            : liveUpdatesStatus === "paused"
+              ? "Live updates paused while this tab is hidden."
+              : liveUpdatesStatus === "connecting"
+                ? "Connecting to live updates..."
+                : "Reconnecting to live updates..."}
+          {liveUpdatesMessage ? ` ${liveUpdatesMessage}` : ""}
+        </p>
       </div>
 
       {error && (
@@ -319,14 +339,6 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
           <div>
             <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Published trips</h3>
           </div>
-          <button
-            type="button"
-            onClick={refreshDashboard}
-            disabled={refreshingDashboard}
-            className="shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-          >
-            {refreshingDashboard ? "Refreshing..." : "Refresh"}
-          </button>
         </div>
         <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Trip history">
           {(["current", "past", "cancelled"] as const).map((tab) => (
