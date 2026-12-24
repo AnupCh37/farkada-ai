@@ -5,7 +5,14 @@ import dynamic from "next/dynamic";
 import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
-import SearchableStopInput from "@/components/SearchableStopInput";
+import {
+  nearestCorridorNode,
+  searchOpenStreetMapPlaces,
+  type CorridorCoordinates,
+  type LocationEndpoint,
+  type MapLocation,
+  type MapSelectionMode,
+} from "@/lib/locations";
 
 const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
   ssr: false,
@@ -15,6 +22,8 @@ const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
     </div>
   ),
 });
+
+const EMPTY_ROUTE: string[] = [];
 
 interface TripMatch {
   trip_id: string;
@@ -33,6 +42,8 @@ interface TransportRequest {
   assigned_driver_id: string | null;
   start: string;
   end: string;
+  start_location: MapLocation | null;
+  end_location: MapLocation | null;
   weight: number;
   category: string;
   item_description: string;
@@ -81,10 +92,30 @@ function localDateString(dayOffset = 0) {
 
 export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelProps) {
   const [nodes, setNodes] = useState<string[]>([]);
+  const [coordinates, setCoordinates] = useState<CorridorCoordinates>({});
   const [requests, setRequests] = useState<TransportRequest[]>([]);
   const [blockedEdge, setBlockedEdge] = useState<string[] | null>(null);
-  const [start, setStart] = useState("Malekhu");
-  const [end, setEnd] = useState("Kalimati");
+  const [pickupLocation, setPickupLocation] = useState<MapLocation | null>(null);
+  const [dropoffLocation, setDropoffLocation] = useState<MapLocation | null>(null);
+  const [pickupCorridor, setPickupCorridor] = useState<string | null>(null);
+  const [dropoffCorridor, setDropoffCorridor] = useState<string | null>(null);
+  const [selectionMode, setSelectionMode] = useState<MapSelectionMode>("pickup");
+  const [searchText, setSearchText] = useState<Record<LocationEndpoint, string>>({
+    pickup: "",
+    dropoff: "",
+  });
+  const [searchResults, setSearchResults] = useState<Record<LocationEndpoint, MapLocation[]>>({
+    pickup: [],
+    dropoff: [],
+  });
+  const [searching, setSearching] = useState<Record<LocationEndpoint, boolean>>({
+    pickup: false,
+    dropoff: false,
+  });
+  const [searchErrors, setSearchErrors] = useState<Record<LocationEndpoint, string | null>>({
+    pickup: null,
+    dropoff: null,
+  });
   const [weight, setWeight] = useState(300);
   const [category, setCategory] = useState(SHIPMENT_CATEGORIES[0]);
   const [itemDescription, setItemDescription] = useState("");
@@ -107,6 +138,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     Promise.all([apiFetch("/api/corridor"), apiFetch("/api/requests")])
       .then(([corridorData, requestData]) => {
         setNodes(corridorData.nodes || []);
+        setCoordinates(corridorData.coordinates || {});
         setBlockedEdge(corridorData.blocked_edge || null);
         setRequests(requestData);
       })
@@ -128,12 +160,93 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     }
   }
 
+  function setLocation(endpoint: LocationEndpoint, location: MapLocation) {
+    const boundedLocation = { ...location, label: location.label.slice(0, 200) };
+    if (endpoint === "pickup") {
+      setPickupLocation(boundedLocation);
+    } else {
+      setDropoffLocation(boundedLocation);
+    }
+    setSearchErrors((current) => ({ ...current, [endpoint]: null }));
+    setResult(null);
+    setError(null);
+  }
+
+  function handleMapLocationSelect(endpoint: LocationEndpoint, location: MapLocation) {
+    setLocation(endpoint, location);
+    setSearchText((current) => ({ ...current, [endpoint]: location.label }));
+    setSearchResults((current) => ({ ...current, [endpoint]: [] }));
+  }
+
+  function handleCorridorSelect(node: string) {
+    if (selectionMode === "pickup-corridor") {
+      setPickupCorridor(node);
+      setSelectionMode("pickup");
+    } else if (selectionMode === "dropoff-corridor") {
+      setDropoffCorridor(node);
+      setSelectionMode("dropoff");
+    }
+    setResult(null);
+  }
+
+  async function searchLocation(endpoint: LocationEndpoint) {
+    const query = searchText[endpoint].trim();
+    if (!query) {
+      setSearchErrors((current) => ({
+        ...current,
+        [endpoint]: "Enter a place or address to search.",
+      }));
+      return;
+    }
+    setSelectionMode(endpoint);
+    setSearchErrors((current) => ({ ...current, [endpoint]: null }));
+    setSearching((current) => ({ ...current, [endpoint]: true }));
+    try {
+      const results = await searchOpenStreetMapPlaces(query);
+      setSearchResults((current) => ({ ...current, [endpoint]: results }));
+      if (results.length === 0) {
+        setSearchErrors((current) => ({
+          ...current,
+          [endpoint]: "No places found in Nepal. Try another search.",
+        }));
+      }
+    } catch (err) {
+      setSearchErrors((current) => ({
+        ...current,
+        [endpoint]: err instanceof Error ? err.message : "Could not search for that place.",
+      }));
+    } finally {
+      setSearching((current) => ({ ...current, [endpoint]: false }));
+    }
+  }
+
+  function selectSearchResult(endpoint: LocationEndpoint, location: MapLocation) {
+    setLocation(endpoint, location);
+    setSearchText((current) => ({ ...current, [endpoint]: location.label }));
+    setSearchResults((current) => ({ ...current, [endpoint]: [] }));
+    setSelectionMode(endpoint);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setResult(null);
-    if (!nodes.includes(start) || !nodes.includes(end)) {
-      setError("Choose pickup and drop-off stops from the suggestions.");
+    if (!pickupLocation || !dropoffLocation) {
+      setError("Choose both a pickup and a drop-off location on the map.");
+      return;
+    }
+    const matchedPickupCorridor =
+      pickupCorridor || nearestCorridorNode(pickupLocation, coordinates);
+    const matchedDropoffCorridor =
+      dropoffCorridor || nearestCorridorNode(dropoffLocation, coordinates);
+    if (!matchedPickupCorridor || !matchedDropoffCorridor) {
+      setError("Corridor locations are still loading. Please try again.");
+      return;
+    }
+    if (matchedPickupCorridor === matchedDropoffCorridor) {
+      setError(
+        "Pickup and drop-off connect to the same corridor stop. Choose a different corridor for one endpoint.",
+      );
       return;
     }
     setLoading(true);
@@ -143,8 +256,10 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
         method: "POST",
         body: JSON.stringify({
           shipper_name: shipperName,
-          start,
-          end,
+          start_location: pickupLocation,
+          end_location: dropoffLocation,
+          pickup_corridor: pickupCorridor,
+          dropoff_corridor: dropoffCorridor,
           weight: Number(weight),
           category,
           item_description: itemDescription,
@@ -159,6 +274,18 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       setLoading(false);
     }
   }
+
+  const routePreview =
+    result?.assigned_trip?.route ||
+    result?.matching_trips[0]?.route ||
+    result?.request.route ||
+    EMPTY_ROUTE;
+  const nearestPickupCorridor = pickupLocation
+    ? nearestCorridorNode(pickupLocation, coordinates)
+    : null;
+  const nearestDropoffCorridor = dropoffLocation
+    ? nearestCorridorNode(dropoffLocation, coordinates)
+    : null;
 
   const latestRequestId = result?.request.request_id;
   const refreshDashboard = useCallback(async () => {
@@ -249,6 +376,168 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
         </p>
       </div>
 
+      <section className="space-y-3" aria-label="Shipment route planner">
+        <CorridorMap
+          coordinates={coordinates}
+          route={routePreview}
+          blockedEdge={blockedEdge}
+          pickupLocation={pickupLocation}
+          dropoffLocation={dropoffLocation}
+          pickupCorridor={pickupCorridor}
+          dropoffCorridor={dropoffCorridor}
+          selectionMode={selectionMode}
+          onMapLocationSelect={handleMapLocationSelect}
+          onCorridorSelect={handleCorridorSelect}
+        />
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-600" />Pickup/drop-off access routes</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-600" />Truck corridor route</span>
+        </div>
+        <p className="text-xs text-slate-500">
+          Search and road directions use OpenStreetMap services. Search is limited to Nepal; click or drag a pin to fine-tune a location.
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {(["pickup", "dropoff"] as const).map((endpoint) => {
+            const isPickup = endpoint === "pickup";
+            const location = isPickup ? pickupLocation : dropoffLocation;
+            const title = isPickup ? "Pickup location" : "Drop-off location";
+            const nearestCorridor = isPickup
+              ? nearestPickupCorridor
+              : nearestDropoffCorridor;
+            const selectedCorridor = isPickup ? pickupCorridor : dropoffCorridor;
+            return (
+              <div key={endpoint} className="space-y-2">
+                <label
+                  htmlFor={`shipper-${endpoint}-search`}
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  {title}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id={`shipper-${endpoint}-search`}
+                    type="search"
+                    value={searchText[endpoint]}
+                    onFocus={() => setSelectionMode(endpoint)}
+                    onChange={(event) => {
+                      setSearchText((current) => ({
+                        ...current,
+                        [endpoint]: event.target.value,
+                      }));
+                      setSearchErrors((current) => ({ ...current, [endpoint]: null }));
+                      setSearchResults((current) => ({ ...current, [endpoint]: [] }));
+                      if (isPickup) {
+                        setPickupLocation(null);
+                      } else {
+                        setDropoffLocation(null);
+                      }
+                      setResult(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void searchLocation(endpoint);
+                      }
+                    }}
+                    placeholder={`Search ${title.toLowerCase()}`}
+                    className="min-w-0 flex-1 rounded-lg border p-2 text-sm text-slate-900"
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void searchLocation(endpoint)}
+                    disabled={searching[endpoint]}
+                    className="rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    {searching[endpoint] ? "Searching..." : "Search"}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectionMode(endpoint)}
+                  aria-pressed={selectionMode === endpoint}
+                  className={`text-xs font-semibold ${
+                    selectionMode === endpoint ? "text-red-700" : "text-slate-600"
+                  }`}
+                >
+                  {selectionMode === endpoint
+                    ? "Click the map to place this point"
+                    : "Choose this point on the map"}
+                </button>
+                {searchErrors[endpoint] && (
+                  <p role="alert" className="text-xs text-amber-700">
+                    {searchErrors[endpoint]}
+                  </p>
+                )}
+                {searchResults[endpoint].length > 0 && (
+                  <ul className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1">
+                    {searchResults[endpoint].map((place) => (
+                      <li key={`${place.lat},${place.lng},${place.label}`}>
+                        <button
+                          type="button"
+                          onClick={() => selectSearchResult(endpoint, place)}
+                          className="w-full rounded px-2 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100"
+                        >
+                          {place.label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {location && (
+                  <p className="line-clamp-2 text-xs text-slate-600">
+                    Selected: {location.label}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs text-slate-600">
+                    {isPickup ? "Pickup" : "Drop-off"} corridor:{" "}
+                    <strong>
+                      {selectedCorridor
+                        ? `${selectedCorridor} (manual)`
+                        : nearestCorridor || "select a location"}
+                    </strong>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectionMode(
+                        isPickup ? "pickup-corridor" : "dropoff-corridor",
+                      )
+                    }
+                    aria-pressed={
+                      selectionMode ===
+                      (isPickup ? "pickup-corridor" : "dropoff-corridor")
+                    }
+                    className="text-xs font-semibold text-slate-700 underline"
+                  >
+                    Choose on map
+                  </button>
+                  {selectedCorridor && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        {
+                          if (isPickup) {
+                            setPickupCorridor(null);
+                          } else {
+                            setDropoffCorridor(null);
+                          }
+                          setResult(null);
+                        }
+                      }
+                      className="text-xs font-semibold text-slate-500 underline"
+                    >
+                      Use nearest
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {blockedEdge && (
         <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
           Simulated roadblock: <strong>{blockedEdge[0]} ↔ {blockedEdge[1]}</strong>
@@ -280,34 +569,6 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="shipper-pickup-stop" className="block text-sm font-medium text-slate-700 mb-1">Pickup stop</label>
-            <SearchableStopInput
-              id="shipper-pickup-stop"
-              listId="shipper-pickup-stop-options"
-              stops={nodes}
-              value={start}
-              onChange={(nextStart) => {
-                setStart(nextStart);
-                if (nextStart === end) {
-                  setEnd(nodes.find((node) => node !== nextStart) || "");
-                }
-              }}
-            />
-          </div>
-          <div>
-            <label htmlFor="shipper-dropoff-stop" className="block text-sm font-medium text-slate-700 mb-1">Drop-off stop</label>
-            <SearchableStopInput
-              id="shipper-dropoff-stop"
-              listId="shipper-dropoff-stop-options"
-              stops={nodes.filter((node) => node !== start)}
-              value={end}
-              onChange={setEnd}
-            />
-          </div>
-        </div>
-
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Load weight (kg)</label>
@@ -362,7 +623,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
 
         <button
           type="submit"
-          disabled={loading || nodes.length === 0}
+          disabled={loading || nodes.length === 0 || !pickupLocation || !dropoffLocation}
           className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold rounded-lg transition"
         >
           {loading ? "Posting request..." : "Post Transport Request"}
@@ -402,8 +663,15 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                   {request.category} · {request.item_description} · {request.weight} kg
                 </p>
                 <p className="text-xs text-slate-600">
-                  {request.request_id} · {request.start} → {request.end} · {request.departure_date}
+                  {request.request_id} ·{" "}
+                  {request.start_location?.label || request.start} →{" "}
+                  {request.end_location?.label || request.end} · {request.departure_date}
                 </p>
+                {(request.start_location || request.end_location) && (
+                  <p className="text-xs text-slate-500">
+                    Corridor: {request.start} → {request.end}
+                  </p>
+                )}
                 <p className="text-xs capitalize text-slate-500">
                   {request.status === "accepted"
                     ? "Accepted · awaiting pickup"
@@ -456,7 +724,12 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
               {result.assigned_trip ? ` · Driver ${result.assigned_trip.driver_id}` : ""}
             </p>
             <p className="mt-1">
-              {result.request.start} → {result.request.end} · {result.request.departure_date}
+              {result.request.start_location?.label || result.request.start} →{" "}
+              {result.request.end_location?.label || result.request.end} ·{" "}
+              {result.request.departure_date}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              Corridor: {result.request.start} → {result.request.end}
             </p>
           </div>
           {result.request.status === "pending" && result.matching_trips.length === 0 && (
@@ -493,21 +766,10 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                   Assigned trip route: {result.assigned_trip.route.join(" → ")}
                 </p>
               )}
-              <div>
-                <span className="mb-2 block text-xs font-semibold text-slate-700">
-                  Route preview (not live truck tracking)
+              <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                <span className="text-xs font-semibold text-slate-700">
+                  Route and red access legs are shown on the map above.
                 </span>
-                <CorridorMap
-                  route={
-                    result.assigned_trip?.route ||
-                    result.matching_trips[0]?.route ||
-                    result.request.route
-                  }
-                  feederRoute={[]}
-                  blockedEdge={blockedEdge}
-                  shipperPickupNode={result.request.start}
-                  shipperDropoffNode={result.request.end}
-                />
               </div>
             </div>
           </details>

@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
 import SearchableStopInput from "@/components/SearchableStopInput";
+import type { MapLocation } from "@/lib/locations";
 
 interface Driver {
   driver_id: string;
@@ -35,6 +36,8 @@ interface TransportRequest {
   shipper_id: string;
   start: string;
   end: string;
+  start_location: MapLocation | null;
+  end_location: MapLocation | null;
   weight: number;
   category: string;
   item_description: string;
@@ -479,8 +482,14 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                       {request.category} · {request.item_description} · {request.weight} kg
                     </p>
                     <p className="text-xs text-slate-600">
-                      {request.start} → {request.end}
+                      {request.start_location?.label || request.start} →{" "}
+                      {request.end_location?.label || request.end}
                     </p>
+                    {(request.start_location || request.end_location) && (
+                      <p className="text-xs text-slate-500">
+                        Corridor: {request.start} → {request.end}
+                      </p>
+                    )}
                     <p className="text-xs capitalize text-slate-500">
                       {request.status === "accepted"
                         ? "Accepted · awaiting pickup"

@@ -1,91 +1,122 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
+import {
+  nearestCorridorNode,
+  type CorridorCoordinates,
+  type LocationEndpoint,
+  type MapLocation,
+  type MapSelectionMode,
+} from "@/lib/locations";
 
-const NODE_COORDS: Record<string, [number, number]> = {
-  Kakarbhitta: [26.6436, 88.1437],
-  Birtamod: [26.6448, 87.9914],
-  Damak: [26.665, 87.6953],
-  Itahari: [26.6637, 87.279],
-  Biratnagar: [26.4525, 87.2718],
-  Lahan: [26.7204, 86.4872],
-  Mirchaiya: [26.8462, 86.2207],
-  Bardibas: [26.9912, 85.8942],
-  Janakpur: [26.7271, 85.9407],
-  Nijgadh: [27.1905, 85.1305],
-  Pathlaiya: [27.1639, 84.985],
-  Birgunj: [27.0104, 84.8774],
-  Butwal: [27.7006, 83.4484],
-  Bhairahawa: [27.505, 83.448],
-  Lamahi: [27.8553, 82.2934],
-  Ghorahi: [28.043, 82.487],
-  Kohalpur: [28.2085, 81.679],
-  Nepalgunj: [28.05, 81.6167],
-  Surkhet: [28.6, 81.6333],
-  Dhangadhi: [28.695, 80.593],
-  Mahendranagar: [28.9639, 80.177],
-  Pokhara: [28.2096, 83.9856],
-  Kalimati: [27.6983, 85.2989],
-  Kalanki: [27.6933, 85.2816],
-  Naubise: [27.7167, 85.1333],
-  Dhading: [27.8667, 84.9],
-  Malekhu: [27.8106, 84.8286],
-  Mugling: [27.8544, 84.5608],
-  Narayangadh: [27.6966, 84.4264],
-  Hetauda: [27.4284, 85.0322],
-  Palung: [27.6186, 85.0844],
-  Banepa: [27.6324, 85.5214],
-  Dhulikhel: [27.6221, 85.5428],
-  Sindhuli: [27.2564, 85.9713],
-  Kodari: [27.9719, 85.9619],
-};
-
-interface CorridorMapProps {
-  route: string[];              // Green line: backhaul truck route
-  feederRoute?: string[];         // Red line: shipper -> syndicate hub
-  blockedEdge: string[] | null;
-  pickupNode?: string | null;
-  shipperPickupNode?: string | null;
-  shipperDropoffNode?: string | null;
+interface OsrmRouteResponse {
+  code: string;
+  message?: string;
+  routes?: Array<{
+    geometry?: {
+      coordinates: [number, number][];
+    };
+  }>;
 }
 
-async function fetchRoadGeometry(points: [number, number][]): Promise<[number, number][]> {
+interface CorridorMapProps {
+  coordinates: CorridorCoordinates;
+  route: string[];
+  blockedEdge: string[] | null;
+  pickupLocation: MapLocation | null;
+  dropoffLocation: MapLocation | null;
+  pickupCorridor: string | null;
+  dropoffCorridor: string | null;
+  selectionMode: MapSelectionMode;
+  onMapLocationSelect: (endpoint: LocationEndpoint, location: MapLocation) => void;
+  onCorridorSelect: (node: string) => void;
+}
+
+async function fetchDrivingGeometry(
+  points: [number, number][],
+): Promise<[number, number][]> {
   if (points.length < 2) return points;
-  const coordsStr = points.map(([lat, lng]) => `${lng},${lat}`).join(";");
-  const url = `https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`;
-  try {
-    const res = await fetch(url);
-    const data = await res.json();
-    if (data.code === "Ok" && data.routes?.[0]?.geometry?.coordinates) {
-      return data.routes[0].geometry.coordinates.map(
-        ([lng, lat]: [number, number]) => [lat, lng]
-      );
-    }
-  } catch (err) {
-    console.warn("OSRM fallback:", err);
+  const coordinates = points.map(([lat, lng]) => `${lng},${lat}`).join(";");
+  const response = await fetch(
+    `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`,
+  );
+  if (!response.ok) {
+    throw new Error(`Route directions failed (${response.status}).`);
   }
-  return points;
+
+  const result: OsrmRouteResponse = await response.json();
+  const routeCoordinates = result.routes?.[0]?.geometry?.coordinates;
+  if (result.code !== "Ok" || !routeCoordinates?.length) {
+    throw new Error(result.message || "No driving route is available for this leg.");
+  }
+  return routeCoordinates.map(([lng, lat]) => [lat, lng]);
+}
+
+function createPopupContent(title: string, description: string) {
+  const container = document.createElement("div");
+  const heading = document.createElement("strong");
+  heading.textContent = title;
+  const detail = document.createElement("div");
+  detail.textContent = description;
+  container.append(heading, detail);
+  return container;
+}
+
+function createPinIcon(label: string, color: string) {
+  return L.divIcon({
+    className: "",
+    html: `<div style="width:28px;height:28px;border:2px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};color:white;display:flex;align-items:center;justify-content:center;font-weight:700;box-shadow:0 1px 5px #334155"><span style="transform:rotate(45deg)">${label}</span></div>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 28],
+  });
 }
 
 export default function CorridorMap({
+  coordinates,
   route,
-  feederRoute = [],
   blockedEdge,
-  pickupNode,
-  shipperPickupNode,
-  shipperDropoffNode,
+  pickupLocation,
+  dropoffLocation,
+  pickupCorridor,
+  dropoffCorridor,
+  selectionMode,
+  onMapLocationSelect,
+  onCorridorSelect,
 }: CorridorMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const selectionModeRef = useRef(selectionMode);
+  const onMapLocationSelectRef = useRef(onMapLocationSelect);
+  const onCorridorSelectRef = useRef(onCorridorSelect);
+  const [routeError, setRouteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    selectionModeRef.current = selectionMode;
+    onMapLocationSelectRef.current = onMapLocationSelect;
+    onCorridorSelectRef.current = onCorridorSelect;
+  }, [selectionMode, onMapLocationSelect, onCorridorSelect]);
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
-    const map = L.map(mapContainerRef.current).setView([27.5, 84.9], 8);
+    const nepalBounds = L.latLngBounds([26.3, 80.0], [30.5, 88.3]);
+    const map = L.map(mapContainerRef.current, {
+      maxBounds: nepalBounds,
+      maxBoundsViscosity: 1,
+    }).setView([27.7, 84.5], 6);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
+      attribution: "&copy; OpenStreetMap contributors · Routing via OSRM",
     }).addTo(map);
+    map.on("click", (event) => {
+      const mode = selectionModeRef.current;
+      if (mode !== "pickup" && mode !== "dropoff") return;
+      onMapLocationSelectRef.current(mode, {
+        lat: event.latlng.lat,
+        lng: event.latlng.lng,
+        label: `Pinned location (${event.latlng.lat.toFixed(5)}, ${event.latlng.lng.toFixed(5)})`,
+      });
+    });
     mapRef.current = map;
     layerGroupRef.current = L.layerGroup().addTo(map);
     return () => {
@@ -95,134 +126,210 @@ export default function CorridorMap({
   }, []);
 
   useEffect(() => {
-    const group = layerGroupRef.current;
-    const map = mapRef.current;
-    if (!group || !map) return;
+    const layerGroup = layerGroupRef.current;
+    const leafletMap = mapRef.current;
+    if (!layerGroup || !leafletMap) return;
 
     let cancelled = false;
+    layerGroup.clearLayers();
+    setRouteError(null);
 
-    async function draw() {
-      group!.clearLayers();
+    async function draw(activeLayerGroup: L.LayerGroup, activeMap: L.Map) {
       const allBounds: [number, number][] = [];
+      const pickupNode =
+        pickupCorridor ||
+        (pickupLocation
+          ? nearestCorridorNode(pickupLocation, coordinates)
+          : null);
+      const dropoffNode =
+        dropoffCorridor ||
+        (dropoffLocation
+          ? nearestCorridorNode(dropoffLocation, coordinates)
+          : null);
+      const pickupHub = pickupNode ? coordinates[pickupNode] : null;
+      const dropoffHub = dropoffNode ? coordinates[dropoffNode] : null;
 
-      // 1. Blocked edge (dashed dark red)
-      if (blockedEdge && blockedEdge.length === 2) {
-        const a = NODE_COORDS[blockedEdge[0]];
-        const b = NODE_COORDS[blockedEdge[1]];
-        if (a && b) {
-          const blockedRoad = await fetchRoadGeometry([a, b]);
+      if (blockedEdge?.length === 2) {
+        const start = coordinates[blockedEdge[0]];
+        const end = coordinates[blockedEdge[1]];
+        if (start && end) {
+          const geometry = await fetchDrivingGeometry([start, end]);
           if (cancelled) return;
-          L.polyline(blockedRoad, {
+          L.polyline(geometry, {
             color: "#991b1b",
             weight: 6,
             dashArray: "10, 8",
-          })
-            .bindTooltip(`BLOCKED: ${blockedEdge[0]} ↔ ${blockedEdge[1]}`)
-            .addTo(group!);
+          }).bindTooltip(`BLOCKED: ${blockedEdge[0]} ↔ ${blockedEdge[1]}`).addTo(activeLayerGroup);
+          allBounds.push(...geometry);
         }
       }
 
-      // 2. Leg 1: Feeder route (SOLID RED) — Shipper brings goods to Syndicate Hub
-      const feederPts = feederRoute.map((n) => NODE_COORDS[n]).filter(Boolean);
-      if (feederPts.length >= 2) {
-        const feederRoad = await fetchRoadGeometry(feederPts);
+      if (pickupLocation && pickupHub && pickupNode) {
+        const geometry = await fetchDrivingGeometry([
+          [pickupLocation.lat, pickupLocation.lng],
+          pickupHub,
+        ]);
         if (cancelled) return;
-        L.polyline(feederRoad, {
+        L.polyline(geometry, {
           color: "#dc2626",
           weight: 5,
           opacity: 0.95,
-        })
-          .bindTooltip("Bring goods here (First-mile to Syndicate Hub)")
-          .addTo(group!);
-        allBounds.push(...feederRoad);
+        }).bindTooltip(`Pickup access route to ${pickupNode}`).addTo(activeLayerGroup);
+        allBounds.push(...geometry);
       }
 
-      // 3. Leg 2: Backhaul truck route (SOLID GREEN) — Hub to Destination
-      const routePts = route.map((n) => NODE_COORDS[n]).filter(Boolean);
-      if (routePts.length >= 2) {
-        const backhaulRoad = await fetchRoadGeometry(routePts);
+      if (route.length > 1) {
+        const routePoints = route
+          .map((node) => coordinates[node])
+          .filter((point): point is [number, number] => Boolean(point));
+        if (routePoints.length > 1) {
+          const geometry = await fetchDrivingGeometry(routePoints);
+          if (cancelled) return;
+          L.polyline(geometry, {
+            color: "#059669",
+            weight: 5,
+            opacity: 0.95,
+          }).bindTooltip("Backhaul truck corridor route").addTo(activeLayerGroup);
+          allBounds.push(...geometry);
+        }
+      }
+
+      if (dropoffLocation && dropoffHub && dropoffNode) {
+        const geometry = await fetchDrivingGeometry([
+          dropoffHub,
+          [dropoffLocation.lat, dropoffLocation.lng],
+        ]);
         if (cancelled) return;
-        L.polyline(backhaulRoad, {
-          color: "#059669",
+        L.polyline(geometry, {
+          color: "#dc2626",
           weight: 5,
           opacity: 0.95,
+        }).bindTooltip(`Drop-off access route from ${dropoffNode}`).addTo(activeLayerGroup);
+        allBounds.push(...geometry);
+      }
+
+      for (const [endpoint, location, corridor, color] of [
+        ["Pickup", pickupLocation, pickupNode, "#dc2626"],
+        ["Drop-off", dropoffLocation, dropoffNode, "#2563eb"],
+      ] as const) {
+        if (!location) continue;
+        const marker = L.marker([location.lat, location.lng], {
+          icon: createPinIcon(endpoint === "Pickup" ? "P" : "D", color),
+          draggable: true,
+          zIndexOffset: 1000,
         })
-          .bindTooltip("Backhaul truck route (Available space)")
-          .addTo(group!);
-        allBounds.push(...backhaulRoad);
-      }
+          .bindPopup(createPopupContent(endpoint, location.label))
+          .addTo(activeLayerGroup);
+        marker.on("dragend", () => {
+          const point = marker.getLatLng();
+          onMapLocationSelectRef.current(endpoint === "Pickup" ? "pickup" : "dropoff", {
+            lat: point.lat,
+            lng: point.lng,
+            label: location.label,
+          });
+        });
+        allBounds.push([location.lat, location.lng]);
 
-      if (allBounds.length > 0) {
-        map!.fitBounds(L.latLngBounds(allBounds), { padding: [40, 40] });
-      }
-
-      // 4. Markers for Feeder Start (Shipper)
-      if (feederRoute.length > 0) {
-        const startCoord = NODE_COORDS[feederRoute[0]];
-        if (startCoord) {
-          L.circleMarker(startCoord, {
-            radius: 9,
-            fillColor: "#dc2626",
+        const hub = corridor ? coordinates[corridor] : null;
+        if (hub && corridor) {
+          L.circleMarker(hub, {
+            radius: 8,
+            fillColor: "#f59e0b",
             color: "#fff",
             weight: 2,
             fillOpacity: 1,
           })
-            .bindPopup(`<strong>${feederRoute[0]}</strong><br/>Shipper Origin (Start)`)
-            .addTo(group!);
+            .bindTooltip(`${endpoint} corridor: ${corridor}`)
+            .addTo(activeLayerGroup);
+          allBounds.push(hub);
         }
       }
 
-      // 5. Markers for Backhaul Route + Syndicate Hub (Amber)
-      route.forEach((node, idx) => {
-        const coord = NODE_COORDS[node];
-        if (!coord) return;
-        const isHub = pickupNode && node === pickupNode;
-        const isShipperPickup = shipperPickupNode && node === shipperPickupNode;
-        const isShipperDropoff = shipperDropoffNode && node === shipperDropoffNode;
-        const isEnd = idx === route.length - 1;
-
-        L.circleMarker(coord, {
-          radius: isShipperPickup || isHub ? 10 : isShipperDropoff || isEnd ? 8 : 5,
-          fillColor: isShipperPickup
-            ? "#dc2626"
-            : isShipperDropoff
-              ? "#2563eb"
-              : isHub
-                ? "#f59e0b"
-                : isEnd
-                  ? "#047857"
-                  : "#10b981",
+      route.forEach((node, index) => {
+        const point = coordinates[node];
+        if (!point) return;
+        L.circleMarker(point, {
+          radius: 5,
+          fillColor: "#10b981",
           color: "#fff",
           weight: 2,
           fillOpacity: 1,
         })
-          .bindPopup(
-            `<strong>${node}</strong><br/>${
-              isShipperPickup
-                ? "Shipper Pickup"
-                : isShipperDropoff
-                  ? "Shipper Drop-off"
-                  : isHub
-                    ? "Syndicate / Transfer Hub"
-                    : isEnd
-                      ? "Final Destination"
-                      : `Truck Stop #${idx}`
-            }`
-          )
-          .addTo(group!);
+          .bindTooltip(`${index + 1}. ${node}`)
+          .addTo(activeLayerGroup);
       });
+
+      if (
+        selectionMode.endsWith("corridor")
+      ) {
+        Object.entries(coordinates).forEach(([node, point]) => {
+          const marker = L.circleMarker(point, {
+            radius: 6,
+            fillColor: "#64748b",
+            color: "#fff",
+            weight: 2,
+            fillOpacity: 0.9,
+          })
+            .bindTooltip(`Choose ${node}`)
+            .addTo(activeLayerGroup);
+          marker.on("click", () => onCorridorSelectRef.current(node));
+        });
+      }
+
+      if (pickupLocation && dropoffLocation && allBounds.length > 1) {
+        activeMap.fitBounds(L.latLngBounds(allBounds), { padding: [32, 32] });
+      } else if (pickupLocation) {
+        activeMap.setView(
+          [pickupLocation.lat, pickupLocation.lng],
+          Math.min(activeMap.getZoom(), 6),
+        );
+      } else if (dropoffLocation) {
+        activeMap.setView(
+          [dropoffLocation.lat, dropoffLocation.lng],
+          Math.min(activeMap.getZoom(), 6),
+        );
+      } else if (route.length > 1 && allBounds.length > 1) {
+        activeMap.fitBounds(L.latLngBounds(allBounds), { padding: [32, 32] });
+      }
     }
 
-    draw();
+    draw(layerGroup, leafletMap).catch((error: unknown) => {
+      if (cancelled) return;
+      setRouteError(
+        error instanceof Error ? error.message : "Could not load road directions.",
+      );
+    });
+
     return () => {
       cancelled = true;
     };
-  }, [route, feederRoute, blockedEdge, pickupNode, shipperPickupNode, shipperDropoffNode]);
+  }, [
+    blockedEdge,
+    coordinates,
+    dropoffCorridor,
+    dropoffLocation,
+    pickupCorridor,
+    pickupLocation,
+    route,
+    selectionMode,
+  ]);
 
   return (
-    <div
-      ref={mapContainerRef}
-      className="w-full h-80 rounded-xl border border-slate-200 overflow-hidden z-0"
-    />
+    <div className="space-y-2">
+      <div
+        ref={mapContainerRef}
+        className={`w-full h-80 rounded-xl border border-slate-200 overflow-hidden z-0 ${
+          selectionMode === "pickup" || selectionMode === "dropoff"
+            ? "cursor-crosshair"
+            : ""
+        }`}
+        aria-label="Map for selecting pickup and drop-off locations"
+      />
+      {routeError && (
+        <p role="alert" className="text-xs text-amber-700">
+          {routeError}
+        </p>
+      )}
+    </div>
   );
 }

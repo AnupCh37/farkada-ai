@@ -21,7 +21,12 @@ from app.auth import (
 )
 from app.backhaul import get_request_capacity, get_trip_capacity, request_matches_trip
 from app.events import event_hub
-from app.graph import ROAD_GRAPH, shortest_path
+from app.graph import (
+    ROAD_GRAPH,
+    ROAD_NODE_COORDINATES,
+    nearest_corridor_node,
+    shortest_path,
+)
 from app.matcher import find_best_driver
 
 app = FastAPI(title="Farkada AI API")
@@ -82,10 +87,20 @@ class TripCreate(BaseModel):
     departure_date: date
 
 
+class MapLocation(BaseModel):
+    lat: float = Field(ge=26.3, le=30.5)
+    lng: float = Field(ge=80.0, le=88.3)
+    label: str = Field(min_length=1, max_length=200)
+
+
 class TransportRequestCreate(BaseModel):
     shipper_name: str = Field(default="Shipper", min_length=1, max_length=120)
-    start: str
-    end: str
+    start: Optional[str] = None
+    end: Optional[str] = None
+    start_location: Optional[MapLocation] = None
+    end_location: Optional[MapLocation] = None
+    pickup_corridor: Optional[str] = None
+    dropoff_corridor: Optional[str] = None
     weight: float = Field(gt=0)
     category: Literal[
         "Chemical goods",
@@ -107,7 +122,9 @@ JOIN users u ON u.id = t.driver_user_id
 
 REQUEST_SELECT = """
 SELECT r.request_id, r.shipper_user_id, u.name, u.shipper_id, r.trip_id,
-    r.start, r.end, r.route_json, r.weight, r.category, r.item_description,
+    r.start, r.end, r.start_lat, r.start_lng, r.start_label,
+    r.end_lat, r.end_lng, r.end_label,
+    r.route_json, r.weight, r.category, r.item_description,
     r.departure_date, r.status, r.picked_up_at, r.delivered_at,
     r.created_at, r.updated_at, assigned_driver.driver_id AS assigned_driver_id
 FROM transport_requests r
@@ -153,6 +170,24 @@ def _request_from_row(row: sqlite3.Row) -> dict:
         "trip_id": row["trip_id"],
         "start": row["start"],
         "end": row["end"],
+        "start_location": (
+            {
+                "lat": row["start_lat"],
+                "lng": row["start_lng"],
+                "label": row["start_label"],
+            }
+            if row["start_lat"] is not None
+            else None
+        ),
+        "end_location": (
+            {
+                "lat": row["end_lat"],
+                "lng": row["end_lng"],
+                "label": row["end_label"],
+            }
+            if row["end_lat"] is not None
+            else None
+        ),
         "route": json.loads(row["route_json"]),
         "weight": row["weight"],
         "category": row["category"],
@@ -384,6 +419,7 @@ def get_corridor():
     return {
         "nodes": list(ROAD_GRAPH.keys()),
         "graph": ROAD_GRAPH,
+        "coordinates": ROAD_NODE_COORDINATES,
         "blocked_edge": list(BLOCKED_EDGE) if BLOCKED_EDGE else None,
     }
 
@@ -521,11 +557,50 @@ def create_transport_request(
         )
     if req.departure_date < date.today():
         raise HTTPException(status_code=400, detail="Departure date cannot be in the past.")
-    if req.start == req.end:
-        raise HTTPException(status_code=400, detail="Start and destination cannot be the same.")
+    has_map_location = req.start_location is not None or req.end_location is not None
+    if has_map_location and (req.start_location is None or req.end_location is None):
+        raise HTTPException(
+            status_code=400,
+            detail="Choose both a pickup and a drop-off location.",
+        )
+    if has_map_location:
+        start = (
+            req.pickup_corridor
+            or req.start
+            or nearest_corridor_node(
+                req.start_location.lat,
+                req.start_location.lng,
+            )
+        )
+        end = (
+            req.dropoff_corridor
+            or req.end
+            or nearest_corridor_node(
+                req.end_location.lat,
+                req.end_location.lng,
+            )
+        )
+    else:
+        start = req.pickup_corridor or req.start
+        end = req.dropoff_corridor or req.end
+    if start is None or end is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Choose pickup and drop-off locations.",
+        )
+    if start not in ROAD_GRAPH or end not in ROAD_GRAPH:
+        raise HTTPException(
+            status_code=400,
+            detail="Choose a valid corridor or hub for each location.",
+        )
+    if start == end:
+        raise HTTPException(
+            status_code=400,
+            detail="Pickup and drop-off must connect to different corridor stops.",
+        )
     if not req.item_description.strip():
         raise HTTPException(status_code=400, detail="Item description cannot be empty.")
-    _, route = shortest_path(req.start, req.end, blocked_edge=BLOCKED_EDGE)
+    _, route = shortest_path(start, end, blocked_edge=BLOCKED_EDGE)
     if not route:
         raise HTTPException(status_code=400, detail="No available road route for these stops.")
 
@@ -534,8 +609,14 @@ def create_transport_request(
         "shipper_user_id": shipper["id"],
         "shipper_name": shipper["name"],
         "shipper_id": shipper["shipper_id"],
-        "start": req.start,
-        "end": req.end,
+        "start": start,
+        "end": end,
+        "start_location": (
+            req.start_location.model_dump() if req.start_location else None
+        ),
+        "end_location": (
+            req.end_location.model_dump() if req.end_location else None
+        ),
         "route": route,
         "weight": req.weight,
         "category": req.category,
@@ -549,15 +630,22 @@ def create_transport_request(
         connection.execute(
             """
             INSERT INTO transport_requests (
-                request_id, shipper_user_id, trip_id, start, end, route_json,
-                weight, category, item_description, departure_date, status
-            ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                request_id, shipper_user_id, trip_id, start, end,
+                start_lat, start_lng, start_label, end_lat, end_lng, end_label,
+                route_json, weight, category, item_description, departure_date, status
+            ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
             """,
             (
                 request["request_id"],
                 shipper["id"],
-                req.start,
-                req.end,
+                start,
+                end,
+                req.start_location.lat if req.start_location else None,
+                req.start_location.lng if req.start_location else None,
+                req.start_location.label if req.start_location else None,
+                req.end_location.lat if req.end_location else None,
+                req.end_location.lng if req.end_location else None,
+                req.end_location.label if req.end_location else None,
                 json.dumps(route),
                 req.weight,
                 req.category,

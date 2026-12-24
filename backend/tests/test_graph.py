@@ -1,6 +1,11 @@
 import unittest
 
-from app.graph import ROAD_GRAPH, shortest_path
+from app.graph import (
+    ROAD_GRAPH,
+    ROAD_NODE_COORDINATES,
+    nearest_corridor_node,
+    shortest_path,
+)
 
 
 class RoadGraphTests(unittest.TestCase):
@@ -28,3 +33,8 @@ class RoadGraphTests(unittest.TestCase):
         for stop, neighbors in ROAD_GRAPH.items():
             for neighbor, distance in neighbors.items():
                 self.assertEqual(ROAD_GRAPH[neighbor][stop], distance)
+
+    def test_every_road_node_has_coordinates_for_map_selection(self):
+        self.assertEqual(set(ROAD_GRAPH), set(ROAD_NODE_COORDINATES))
+        self.assertEqual(nearest_corridor_node(27.8106, 84.8286), "Malekhu")
+        self.assertEqual(nearest_corridor_node(27.6983, 85.2989), "Kalimati")

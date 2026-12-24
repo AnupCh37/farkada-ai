@@ -126,6 +126,18 @@ def initialize_database() -> None:
             connection.execute(
                 "ALTER TABLE transport_requests ADD COLUMN delivered_at TEXT"
             )
+        for column_name, column_type in (
+            ("start_lat", "REAL"),
+            ("start_lng", "REAL"),
+            ("start_label", "TEXT"),
+            ("end_lat", "REAL"),
+            ("end_lng", "REAL"),
+            ("end_label", "TEXT"),
+        ):
+            if column_name not in request_columns:
+                connection.execute(
+                    f"ALTER TABLE transport_requests ADD COLUMN {column_name} {column_type}"
+                )
 
 
 def hash_password(password: str) -> str:
