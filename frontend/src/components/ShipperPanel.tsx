@@ -186,7 +186,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       });
       await refreshRequests();
       if (result?.request.request_id === requestId) {
-        setResult({ ...result, request, assigned_trip: undefined });
+        setResult({ ...result, request, assigned_trip: undefined, matching_trips: [] });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not cancel shipment request.");
@@ -396,16 +396,17 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                       ? "Picked up · in transit"
                       : request.status.replace("_", " ")}
                 </p>
-                {request.assigned_driver_id && (
-                  <p className="text-xs text-slate-600">
-                    Driver {request.assigned_driver_id} · Trip {request.trip_id}
-                  </p>
-                )}
-                {request.picked_up_at && (
-                  <p className="text-xs text-slate-500">Picked up: {request.picked_up_at}</p>
-                )}
-                {request.delivered_at && (
-                  <p className="text-xs text-slate-500">Delivered: {request.delivered_at}</p>
+                {(request.assigned_driver_id || request.picked_up_at || request.delivered_at) && (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-xs text-slate-500">More shipment details</summary>
+                    <div className="mt-1 space-y-0.5 text-xs text-slate-500">
+                      {request.assigned_driver_id && (
+                        <p>Driver {request.assigned_driver_id} · Trip {request.trip_id}</p>
+                      )}
+                      {request.picked_up_at && <p>Picked up: {request.picked_up_at}</p>}
+                      {request.delivered_at && <p>Delivered: {request.delivered_at}</p>}
+                    </div>
+                  </details>
                 )}
               </div>
               {(request.status === "pending" || request.status === "accepted") && (
@@ -437,65 +438,64 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           <div className="text-sm text-slate-800">
             <p className={`font-semibold ${result.request.status === "pending" ? "text-amber-700" : "text-emerald-700"}`}>
               Request {result.request.request_id}: {result.request.status.replace("_", " ")}
-              {result.request.status === "accepted" && result.assigned_trip
-                ? ` by ${result.assigned_trip.driver_id}.`
-                : "."}
+              {result.assigned_trip ? ` · Driver ${result.assigned_trip.driver_id}` : ""}
             </p>
             <p className="mt-1">
-              {result.request.category} · {result.request.item_description} · {result.request.weight} kg:
-              {" "}{result.request.start} → {result.request.end} on {result.request.departure_date}
+              {result.request.start} → {result.request.end} · {result.request.departure_date}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Shipper ID: {result.request.shipper_id}
-            </p>
-            {result.assigned_trip && (
-              <p className="mt-1 text-xs text-slate-600">
-                Trip route: {result.assigned_trip.route.join(" → ")}
-              </p>
-            )}
           </div>
-          <div className="space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
-              Matching planned trips ({result.matching_trips.length})
-            </h3>
-            {result.matching_trips.length > 0 ? result.matching_trips.map((trip) => (
-              <div key={trip.trip_id} className="p-3 bg-white border rounded-lg text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-900">{trip.driver_id} · {trip.departure_date}</span>
-                  <span className={trip.can_accept ? "text-emerald-700 font-semibold" : "text-amber-700 font-semibold"}>
-                    {trip.can_accept ? "Capacity available" : "Not enough capacity"}
-                  </span>
+          {result.request.status === "pending" && result.matching_trips.length === 0 && (
+            <p className="text-xs text-slate-600">No matching planned trip yet.</p>
+          )}
+          <details className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-600">
+              Route and matching details
+            </summary>
+            <div className="mt-3 space-y-3">
+              {result.request.status === "pending" && result.matching_trips.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Matching planned trips ({result.matching_trips.length})
+                  </h3>
+                  {result.matching_trips.map((trip) => (
+                    <div key={trip.trip_id} className="rounded-lg border bg-slate-50 p-3 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">{trip.driver_id} · {trip.departure_date}</span>
+                        <span className={trip.can_accept ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
+                          {trip.can_accept ? "Capacity available" : "Not enough capacity"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">{trip.route.join(" → ")}</p>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {trip.request_capacity} kg available on this load&apos;s route segment
+                      </p>
+                    </div>
+                  ))}
                 </div>
-                <p className="mt-1 text-xs text-slate-600">{trip.route.join(" → ")}</p>
-                <p className="mt-1 text-xs text-slate-600">
-                  {trip.request_capacity} kg available on this load&apos;s route segment
+              )}
+              {result.assigned_trip && (
+                <p className="text-xs text-slate-600">
+                  Assigned trip route: {result.assigned_trip.route.join(" → ")}
                 </p>
+              )}
+              <div>
+                <span className="mb-2 block text-xs font-semibold text-slate-700">
+                  Route preview (not live truck tracking)
+                </span>
+                <CorridorMap
+                  route={
+                    result.assigned_trip?.route ||
+                    result.matching_trips[0]?.route ||
+                    result.request.route
+                  }
+                  feederRoute={[]}
+                  blockedEdge={blockedEdge}
+                  shipperPickupNode={result.request.start}
+                  shipperDropoffNode={result.request.end}
+                />
               </div>
-            )) : (
-              <p className="text-sm text-slate-600">
-                No driver has published a matching trip yet. Your request is posted and can match when a trip is published.
-              </p>
-            )}
-          </div>
-
-          <div className="pt-3">
-            <span className="font-semibold block mb-2">
-              {result.matching_trips.length > 0 || result.assigned_trip
-                ? "Trip route preview (not live truck tracking):"
-                : "Requested route preview:"}
-            </span>
-            <CorridorMap
-              route={
-                result.assigned_trip?.route ||
-                result.matching_trips[0]?.route ||
-                result.request.route
-              }
-              feederRoute={[]}
-              blockedEdge={blockedEdge}
-              shipperPickupNode={result.request.start}
-              shipperDropoffNode={result.request.end}
-            />
-          </div>
+            </div>
+          </details>
         </section>
       )}
     </div>

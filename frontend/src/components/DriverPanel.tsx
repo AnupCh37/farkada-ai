@@ -318,7 +318,6 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Published trips</h3>
-            <p className="text-xs text-slate-500">Choose a trip card to review its shipments and progress.</p>
           </div>
           <button
             type="button"
@@ -367,7 +366,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                 <span className="text-xs font-semibold capitalize text-slate-600">{trip.status}</span>
               </span>
               <span className="mt-1 block text-xs text-slate-500">
-                {trip.trip_id} · {trip.booked_weight} / {trip.max_weight} kg booked
+                Capacity: {trip.booked_weight} / {trip.max_weight} kg
               </span>
             </button>
           )) : (
@@ -386,22 +385,32 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
         <>
           <section className="p-4 bg-slate-50 border rounded-xl space-y-3">
             <div className="flex justify-between gap-3 text-sm">
-              <span className="font-semibold text-slate-700">Trip route · {selectedTrip.departure_date}</span>
+              <span className="font-semibold text-slate-700">
+                {selectedTrip.start} → {selectedTrip.end} · {selectedTrip.departure_date}
+              </span>
               <span className="font-semibold capitalize text-slate-900">{selectedTrip.status}</span>
             </div>
-            <p className="font-mono text-xs text-slate-700">{selectedTrip.route.join(" → ")}</p>
-            <p className="text-xs text-slate-500">
-              Starting locks the load list. During the trip, mark each shipment picked up and delivered separately.
-            </p>
-            <div>
-              <div className="flex justify-between text-xs text-slate-600 mb-1">
-                <span>Payload: {selectedTrip.booked_weight} / {selectedTrip.max_weight} kg ({usedPct}%)</span>
-                <span className="font-semibold text-emerald-700">{selectedTrip.remaining_capacity} kg available</span>
+            <details className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-600">
+                More trip details
+              </summary>
+              <div className="mt-2 space-y-2">
+                <p className="font-mono text-xs text-slate-700">{selectedTrip.trip_id}</p>
+                <p className="font-mono text-xs text-slate-700">{selectedTrip.route.join(" → ")}</p>
+                <p className="text-xs text-slate-500">
+                  Starting locks the load list. During the trip, mark each shipment picked up and delivered separately.
+                </p>
+                <div>
+                  <div className="flex justify-between text-xs text-slate-600 mb-1">
+                    <span>Payload: {selectedTrip.booked_weight} / {selectedTrip.max_weight} kg ({usedPct}%)</span>
+                    <span className="font-semibold text-emerald-700">{selectedTrip.remaining_capacity} kg available</span>
+                  </div>
+                  <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
+                    <div className="h-full bg-emerald-600 transition-all" style={{ width: `${usedPct}%` }} />
+                  </div>
+                </div>
               </div>
-              <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
-                <div className="h-full bg-emerald-600 transition-all" style={{ width: `${usedPct}%` }} />
-              </div>
-            </div>
+            </details>
             <div className="flex flex-wrap gap-2">
               {selectedTrip.status === "planned" && (
                 <>
@@ -458,22 +467,25 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                       {request.category} · {request.item_description} · {request.weight} kg
                     </p>
                     <p className="text-xs text-slate-600">
-                      {request.shipper_name} ({request.shipper_id}) · {request.request_id} · {request.start} → {request.end}
+                      {request.start} → {request.end}
                     </p>
                     <p className="text-xs capitalize text-slate-500">
                       {request.status === "accepted"
                         ? "Accepted · awaiting pickup"
                         : request.status === "in_transit"
                           ? "Picked up · in transit"
-                          : request.status.replace("_", " ")}{" "}
-                      · {request.departure_date}
+                          : request.status.replace("_", " ")}
                     </p>
-                    {request.picked_up_at && (
-                      <p className="text-xs text-slate-500">Picked up: {request.picked_up_at}</p>
-                    )}
-                    {request.delivered_at && (
-                      <p className="text-xs text-slate-500">Delivered: {request.delivered_at}</p>
-                    )}
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs text-slate-500">More shipment details</summary>
+                      <div className="mt-1 space-y-0.5 text-xs text-slate-500">
+                        <p>{request.shipper_name} ({request.shipper_id})</p>
+                        <p>Request ID: {request.request_id}</p>
+                        <p>Departure: {request.departure_date}</p>
+                        {request.picked_up_at && <p>Picked up: {request.picked_up_at}</p>}
+                        {request.delivered_at && <p>Delivered: {request.delivered_at}</p>}
+                      </div>
+                    </details>
                   </div>
                   {request.status === "pending" ? (
                     <button
