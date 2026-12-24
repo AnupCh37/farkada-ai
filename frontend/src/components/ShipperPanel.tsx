@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
+import SearchableStopInput from "@/components/SearchableStopInput";
 
 const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
   ssr: false,
@@ -131,6 +132,10 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     event.preventDefault();
     setError(null);
     setResult(null);
+    if (!nodes.includes(start) || !nodes.includes(end)) {
+      setError("Choose pickup and drop-off stops from the suggestions.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -277,34 +282,29 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Pickup stop</label>
-            <select
+            <label htmlFor="shipper-pickup-stop" className="block text-sm font-medium text-slate-700 mb-1">Pickup stop</label>
+            <SearchableStopInput
+              id="shipper-pickup-stop"
+              listId="shipper-pickup-stop-options"
+              stops={nodes}
               value={start}
-              onChange={(event) => {
-                const nextStart = event.target.value;
+              onChange={(nextStart) => {
                 setStart(nextStart);
                 if (nextStart === end) {
                   setEnd(nodes.find((node) => node !== nextStart) || "");
                 }
               }}
-              className="w-full p-2 border rounded-lg text-slate-900"
-              required
-            >
-              {nodes.map((node) => <option key={node} value={node}>{node}</option>)}
-            </select>
+            />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Drop-off stop</label>
-            <select
+            <label htmlFor="shipper-dropoff-stop" className="block text-sm font-medium text-slate-700 mb-1">Drop-off stop</label>
+            <SearchableStopInput
+              id="shipper-dropoff-stop"
+              listId="shipper-dropoff-stop-options"
+              stops={nodes.filter((node) => node !== start)}
               value={end}
-              onChange={(event) => setEnd(event.target.value)}
-              className="w-full p-2 border rounded-lg text-slate-900"
-              required
-            >
-              {nodes.filter((node) => node !== start).map((node) => (
-                <option key={node} value={node}>{node}</option>
-              ))}
-            </select>
+              onChange={setEnd}
+            />
           </div>
         </div>
 

@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
+import SearchableStopInput from "@/components/SearchableStopInput";
 
 interface Driver {
   driver_id: string;
@@ -153,6 +154,10 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   async function publishTrip(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    if (!nodes.includes(start) || !nodes.includes(end)) {
+      setError("Choose route start and end stops from the suggestions.");
+      return;
+    }
     setSavingTrip(true);
     try {
       const trip = await apiFetch("/api/trips", {
@@ -284,34 +289,29 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
         <h3 className="font-bold text-slate-800">Publish a planned trip</h3>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Route starts at</label>
-            <select
+            <label htmlFor="driver-route-start" className="block text-sm font-medium text-slate-700 mb-1">Route starts at</label>
+            <SearchableStopInput
+              id="driver-route-start"
+              listId="driver-route-start-options"
+              stops={nodes}
               value={start}
-              onChange={(event) => {
-                const nextStart = event.target.value;
+              onChange={(nextStart) => {
                 setStart(nextStart);
                 if (nextStart === end) {
                   setEnd(nodes.find((node) => node !== nextStart) || "");
                 }
               }}
-              className="w-full p-2 border rounded-lg text-slate-900"
-              required
-            >
-              {nodes.map((node) => <option key={node} value={node}>{node}</option>)}
-            </select>
+            />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Route ends at</label>
-            <select
+            <label htmlFor="driver-route-end" className="block text-sm font-medium text-slate-700 mb-1">Route ends at</label>
+            <SearchableStopInput
+              id="driver-route-end"
+              listId="driver-route-end-options"
+              stops={nodes.filter((node) => node !== start)}
               value={end}
-              onChange={(event) => setEnd(event.target.value)}
-              className="w-full p-2 border rounded-lg text-slate-900"
-              required
-            >
-              {nodes.filter((node) => node !== start).map((node) => (
-                <option key={node} value={node}>{node}</option>
-              ))}
-            </select>
+              onChange={setEnd}
+            />
           </div>
         </div>
         <div>
