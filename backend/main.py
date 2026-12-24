@@ -1,10 +1,14 @@
-from typing import Optional
+from datetime import date
+from threading import Lock
+from typing import Literal, Optional
+from uuid import uuid4
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.auth import authenticate_user, create_access_token, get_current_user
+from app.backhaul import get_request_capacity, get_trip_capacity, request_matches_trip
 from app.graph import ROAD_GRAPH, shortest_path
 from app.matcher import find_best_driver
 
@@ -18,18 +22,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load sample drivers & producers into memory for the MVP
+# Load sample drivers and shippers into memory for the MVP
 drivers_df = pd.read_csv("app/sample_drivers.csv")
-producers_df = pd.read_csv("app/sample_producers.csv")
+shippers_df = pd.read_csv("app/sample_shippers.csv")
 
 # Global state for live roadblock simulation
 BLOCKED_EDGE: Optional[tuple] = None
+TRIPS: list[dict] = []
+TRANSPORT_REQUESTS: list[dict] = []
+STATE_LOCK = Lock()
 
 
-class MatchRequest(BaseModel):
-    producer_id: str = "PRD-NEW"
+class ShipperMatchRequest(BaseModel):
+    shipper_id: str = "SHP-NEW"
     weight: float
-    type: str
+    category: Literal[
+        "Chemical goods",
+        "Heavy metals",
+        "Farming goods",
+        "Industrial items",
+    ]
+    item_description: str = Field(min_length=1, max_length=120)
     start: str
     end: str
 
@@ -44,11 +57,33 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class TripCreate(BaseModel):
+    driver_id: str
+    start: str
+    end: str
+    departure_date: date
+
+
+class TransportRequestCreate(BaseModel):
+    shipper_name: str = Field(default="Shipper", min_length=1, max_length=120)
+    start: str
+    end: str
+    weight: float = Field(gt=0)
+    category: Literal[
+        "Chemical goods",
+        "Heavy metals",
+        "Farming goods",
+        "Industrial items",
+    ]
+    item_description: str = Field(min_length=1, max_length=120)
+    departure_date: date
+
+
 def find_syndicate_match(
-    req: MatchRequest, drivers: list, blocked_edge: Optional[tuple] = None
+    req: ShipperMatchRequest, drivers: list, blocked_edge: Optional[tuple] = None
 ):
     """
-    Fallback when no truck runs directly through farmer's start location.
+    Fallback when no truck runs directly through the shipper's start location.
     Only suggests a syndicate/hub transfer if the feeder trip is genuinely
     SHORTER than driving directly from start -> end.
     """
@@ -103,7 +138,7 @@ def find_syndicate_match(
                     },
                     "recommended_drop_off": {
                         "hub": hub,
-                        "distance_from_farmer_km": round(feeder_dist, 1),
+                        "distance_from_shipper_km": round(feeder_dist, 1),
                         "on_exact_corridor": False,
                         "feeder_route": feeder_path,
                         "backhaul_route": drv_route[drv_route.index(hub) :],
@@ -132,13 +167,185 @@ def get_drivers():
     return drivers_df.to_dict(orient="records")
 
 
-@app.get("/api/producers")
-def get_producers():
-    return producers_df.to_dict(orient="records")
+@app.get("/api/shippers")
+def get_shippers():
+    return shippers_df.to_dict(orient="records")
+
+
+@app.get("/api/trips")
+def get_trips():
+    return [get_trip_capacity(trip, TRANSPORT_REQUESTS) for trip in TRIPS]
+
+
+@app.post("/api/trips")
+def create_trip(req: TripCreate):
+    if req.departure_date < date.today():
+        raise HTTPException(status_code=400, detail="Departure date cannot be in the past.")
+    if req.start == req.end:
+        raise HTTPException(status_code=400, detail="Start and destination cannot be the same.")
+
+    matching_drivers = drivers_df[drivers_df["driver_id"] == req.driver_id]
+    if matching_drivers.empty:
+        raise HTTPException(status_code=404, detail="Driver not found.")
+    driver = matching_drivers.iloc[0].to_dict()
+    _, route = shortest_path(req.start, req.end, blocked_edge=BLOCKED_EDGE)
+    if not route:
+        raise HTTPException(status_code=400, detail="No available road route for these stops.")
+
+    trip = {
+        "trip_id": f"TRIP-{uuid4().hex[:8].upper()}",
+        "driver_id": req.driver_id,
+        "start": req.start,
+        "end": req.end,
+        "route": route,
+        "departure_date": req.departure_date.isoformat(),
+        "starting_weight": int(driver["current_weight"]),
+        "max_weight": int(driver["max_weight"]),
+    }
+    with STATE_LOCK:
+        TRIPS.append(trip)
+    return get_trip_capacity(trip, TRANSPORT_REQUESTS)
+
+
+@app.get("/api/requests")
+def get_transport_requests():
+    return list(TRANSPORT_REQUESTS)
+
+
+@app.get("/api/requests/{request_id}")
+def get_transport_request(request_id: str):
+    request = next(
+        (item for item in TRANSPORT_REQUESTS if item["request_id"] == request_id),
+        None,
+    )
+    if not request:
+        raise HTTPException(status_code=404, detail="Transport request not found.")
+
+    trip = None
+    if request["trip_id"]:
+        trip = next(
+            (item for item in TRIPS if item["trip_id"] == request["trip_id"]),
+            None,
+        )
+    return {
+        "request": request,
+        "trip": get_trip_capacity(trip, TRANSPORT_REQUESTS) if trip else None,
+    }
+
+
+@app.post("/api/requests")
+def create_transport_request(req: TransportRequestCreate):
+    if req.departure_date < date.today():
+        raise HTTPException(status_code=400, detail="Departure date cannot be in the past.")
+    if req.start == req.end:
+        raise HTTPException(status_code=400, detail="Start and destination cannot be the same.")
+    if not req.item_description.strip():
+        raise HTTPException(status_code=400, detail="Item description cannot be empty.")
+    _, route = shortest_path(req.start, req.end, blocked_edge=BLOCKED_EDGE)
+    if not route:
+        raise HTTPException(status_code=400, detail="No available road route for these stops.")
+
+    request = {
+        "request_id": f"REQ-{uuid4().hex[:8].upper()}",
+        "shipper_name": req.shipper_name,
+        "start": req.start,
+        "end": req.end,
+        "route": route,
+        "weight": req.weight,
+        "category": req.category,
+        "item_description": req.item_description.strip(),
+        "departure_date": req.departure_date.isoformat(),
+        "status": "pending",
+        "trip_id": None,
+    }
+    with STATE_LOCK:
+        TRANSPORT_REQUESTS.append(request)
+
+    matching_trips = []
+    for trip in TRIPS:
+        if not request_matches_trip(request, trip):
+            continue
+        trip_capacity = get_trip_capacity(trip, TRANSPORT_REQUESTS)
+        request_capacity = get_request_capacity(trip, request, TRANSPORT_REQUESTS)
+        matching_trips.append({
+            **trip_capacity,
+            "request_capacity": request_capacity,
+            "can_accept": request_capacity >= req.weight,
+        })
+    matching_trips.sort(
+        key=lambda trip: (not trip["can_accept"], -trip["request_capacity"])
+    )
+    return {"request": request, "matching_trips": matching_trips}
+
+
+@app.get("/api/trips/{trip_id}/requests")
+def get_trip_requests(trip_id: str):
+    trip = next((item for item in TRIPS if item["trip_id"] == trip_id), None)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+
+    requests = []
+    for request in TRANSPORT_REQUESTS:
+        if not request_matches_trip(request, trip):
+            continue
+        if request["status"] == "accepted" and request["trip_id"] != trip_id:
+            continue
+        requests.append({
+            **request,
+            "can_accept": (
+                request["status"] == "pending"
+                and get_request_capacity(trip, request, TRANSPORT_REQUESTS)
+                >= request["weight"]
+            ),
+        })
+    return requests
+
+
+@app.post("/api/trips/{trip_id}/requests/{request_id}/accept")
+def accept_transport_request(trip_id: str, request_id: str):
+    with STATE_LOCK:
+        trip = next((item for item in TRIPS if item["trip_id"] == trip_id), None)
+        request = next(
+            (item for item in TRANSPORT_REQUESTS if item["request_id"] == request_id),
+            None,
+        )
+        if not trip:
+            raise HTTPException(status_code=404, detail="Trip not found.")
+        if not request:
+            raise HTTPException(status_code=404, detail="Transport request not found.")
+        if not request_matches_trip(request, trip):
+            raise HTTPException(
+                status_code=409,
+                detail="This request does not match the trip route and departure date.",
+            )
+        if request["status"] == "accepted":
+            if request["trip_id"] == trip_id:
+                return {
+                    "request": request,
+                    "trip": get_trip_capacity(trip, TRANSPORT_REQUESTS),
+                }
+            raise HTTPException(
+                status_code=409,
+                detail="This request has already been accepted for another trip.",
+            )
+
+        request_capacity = get_request_capacity(trip, request, TRANSPORT_REQUESTS)
+        if request["weight"] > request_capacity:
+            raise HTTPException(
+                status_code=409,
+                detail="Not enough remaining truck capacity for this request.",
+            )
+
+        request["status"] = "accepted"
+        request["trip_id"] = trip_id
+        return {
+            "request": request,
+            "trip": get_trip_capacity(trip, TRANSPORT_REQUESTS),
+        }
 
 
 @app.post("/api/match")
-def match_producer(req: MatchRequest):
+def match_shipper(req: ShipperMatchRequest):
     if req.start == req.end:
         raise HTTPException(
             status_code=400,
@@ -155,7 +362,7 @@ def match_producer(req: MatchRequest):
             start_idx = best["driver_route"].index(req.start)
             recommendation = {
                 "hub": req.start,
-                "distance_from_farmer_km": 0.0,
+                "distance_from_shipper_km": 0.0,
                 "on_exact_corridor": True,
                 "feeder_route": [],
                 "backhaul_route": best["driver_route"][start_idx:],
@@ -171,7 +378,7 @@ def match_producer(req: MatchRequest):
                 hub_idx = best["driver_route"].index(best_hub)
                 recommendation = {
                     "hub": best_hub,
-                    "distance_from_farmer_km": round(best_dist, 1),
+                    "distance_from_shipper_km": round(best_dist, 1),
                     "on_exact_corridor": False,
                     "feeder_route": best_path,
                     "backhaul_route": best["driver_route"][hub_idx:],
@@ -184,7 +391,7 @@ def match_producer(req: MatchRequest):
             recommendation = syndicate["recommended_drop_off"]
 
     return {
-        "producer": req.dict(),
+        "shipper": req.dict(),
         "blocked_edge": list(BLOCKED_EDGE) if BLOCKED_EDGE else None,
         "best_match": best,
         "recommended_drop_off": recommendation,

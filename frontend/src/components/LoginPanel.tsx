@@ -5,7 +5,7 @@ import { apiFetch } from "@/lib/api";
 
 export interface AuthUser {
   email: string;
-  role: "farmer" | "driver";
+  role: "shipper" | "driver";
   name: string;
   driver_id?: string | null;
 }
@@ -31,8 +31,8 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
       localStorage.setItem("farkada_token", data.access_token);
       localStorage.setItem("farkada_user", JSON.stringify(data.user));
       onLogin(data.user, data.access_token);
-    } catch (err: any) {
-      setError(err.message || "Login failed");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Login failed");
     } finally {
       setLoading(false);
     }
@@ -63,7 +63,7 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="farmer@farkada.ai"
+            placeholder="shipper@farkada.ai"
             className="w-full p-2.5 border rounded-lg text-slate-900"
             required
           />
@@ -95,10 +95,10 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={() => submitLogin("farmer@farkada.ai", "password123")}
+            onClick={() => submitLogin("shipper@farkada.ai", "password123")}
             className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-sm font-semibold rounded-lg transition"
           >
-            Login as Farmer
+            Login as Shipper
           </button>
           <button
             type="button"

@@ -1,0 +1,201 @@
+shipper_id,corridor,weight,category,item_description,start,end
+SHP-001,araniko,2000,Industrial items,Industrial materials,Bhaktapur,Kalimati
+SHP-002,tribhuvan,500,Industrial items,Spare parts,Daman,Naubise
+SHP-003,araniko,2000,Industrial items,Industrial materials,Panchkhal,Bhaktapur
+SHP-004,tribhuvan,300,Farming goods,Animal feed,Daman,Kalimati
+SHP-005,araniko,1200,Chemical goods,Soil conditioner,Panchkhal,Banepa
+SHP-006,tribhuvan,1500,Heavy metals,Iron,Hetauda,Kalimati
+SHP-007,tribhuvan,700,Industrial items,Spare parts,Hetauda,Daman
+SHP-008,tribhuvan,900,Chemical goods,Paint,Naubise,Kalimati
+SHP-009,araniko,700,Industrial items,Spare parts,Bhaktapur,Kalimati
+SHP-010,tribhuvan,500,Farming goods,Irrigation supplies,Naubise,Kalimati
+SHP-011,tribhuvan,700,Industrial items,Industrial materials,Palung,Naubise
+SHP-012,bp_highway,1200,Chemical goods,Paint,Banepa,Kalimati
+SHP-013,prithvi,1500,Industrial items,Machinery,Dhading,Kalimati
+SHP-014,prithvi,700,Industrial items,Spare parts,Mugling,Dhading
+SHP-015,araniko,700,Industrial items,Spare parts,Banepa,Kalimati
+SHP-016,prithvi,900,Chemical goods,Fertilizer,Malekhu,Dhading
+SHP-017,prithvi,2000,Chemical goods,Fertilizer,Mugling,Malekhu
+SHP-018,prithvi,1200,Heavy metals,Iron,Mugling,Dhading
+SHP-019,prithvi,1200,Heavy metals,Aluminum,Malekhu,Kalimati
+SHP-020,bp_highway,1200,Chemical goods,Soil conditioner,Nepalthok,Dhulikhel
+SHP-021,prithvi,700,Industrial items,Spare parts,Mugling,Malekhu
+SHP-022,bp_highway,300,Farming goods,Seeds,Banepa,Kalimati
+SHP-023,araniko,1200,Industrial items,Industrial materials,Banepa,Bhaktapur
+SHP-024,araniko,300,Industrial items,Spare parts,Panchkhal,Bhaktapur
+SHP-025,araniko,1500,Industrial items,Industrial materials,Panchkhal,Bhaktapur
+SHP-026,bp_highway,1500,Farming goods,Irrigation supplies,Dhulikhel,Kalimati
+SHP-027,araniko,700,Heavy metals,Steel,Banepa,Kalimati
+SHP-028,bp_highway,2000,Industrial items,Industrial materials,Banepa,Kalimati
+SHP-029,araniko,300,Industrial items,Spare parts,Panchkhal,Bhaktapur
+SHP-030,bp_highway,700,Farming goods,Farm tools,Nepalthok,Kalimati
+SHP-031,araniko,1200,Chemical goods,Soil conditioner,Panchkhal,Banepa
+SHP-032,tribhuvan,900,Heavy metals,Aluminum,Naubise,Kalimati
+SHP-033,prithvi,300,Farming goods,Animal feed,Dhading,Kalimati
+SHP-034,araniko,1500,Farming goods,Irrigation supplies,Bhaktapur,Kalimati
+SHP-035,tribhuvan,1500,Farming goods,Farm tools,Naubise,Kalimati
+SHP-036,araniko,700,Heavy metals,Steel,Bhaktapur,Kalimati
+SHP-037,araniko,300,Heavy metals,Iron,Panchkhal,Kalimati
+SHP-038,tribhuvan,700,Farming goods,Seeds,Palung,Naubise
+SHP-039,bp_highway,700,Heavy metals,Copper,Sindhuli,Kalimati
+SHP-040,bp_highway,700,Chemical goods,Fertilizer,Banepa,Kalimati
+SHP-041,bp_highway,1500,Industrial items,Machinery,Sindhuli,Kalimati
+SHP-042,araniko,900,Industrial items,Spare parts,Banepa,Bhaktapur
+SHP-043,prithvi,700,Industrial items,Machinery,Narayangadh,Kalimati
+SHP-044,tribhuvan,300,Chemical goods,Soil conditioner,Palung,Kalimati
+SHP-045,araniko,300,Heavy metals,Steel,Bhaktapur,Kalimati
+SHP-046,bp_highway,2000,Industrial items,Spare parts,Dhulikhel,Kalimati
+SHP-047,tribhuvan,700,Chemical goods,Fertilizer,Palung,Kalimati
+SHP-048,bp_highway,700,Chemical goods,Soil conditioner,Khurkot,Dhulikhel
+SHP-049,prithvi,500,Chemical goods,Paint,Dhading,Kalimati
+SHP-050,araniko,300,Heavy metals,Copper,Bhaktapur,Kalimati
+SHP-051,tribhuvan,300,Heavy metals,Copper,Palung,Naubise
+SHP-052,prithvi,1200,Heavy metals,Iron,Malekhu,Dhading
+SHP-053,prithvi,300,Heavy metals,Copper,Malekhu,Kalimati
+SHP-054,prithvi,900,Farming goods,Irrigation supplies,Malekhu,Kalimati
+SHP-055,tribhuvan,300,Chemical goods,Paint,Daman,Kalimati
+SHP-056,prithvi,300,Heavy metals,Metal scrap,Narayangadh,Dhading
+SHP-057,prithvi,2000,Heavy metals,Aluminum,Dhading,Kalimati
+SHP-058,bp_highway,1200,Industrial items,Industrial materials,Dhulikhel,Banepa
+SHP-059,tribhuvan,700,Industrial items,Spare parts,Daman,Naubise
+SHP-060,bp_highway,700,Industrial items,Industrial materials,Dhulikhel,Kalimati
+SHP-061,tribhuvan,2000,Chemical goods,Paint,Hetauda,Naubise
+SHP-062,araniko,700,Chemical goods,Paint,Bhaktapur,Kalimati
+SHP-063,tribhuvan,900,Chemical goods,Soil conditioner,Daman,Kalimati
+SHP-064,tribhuvan,2000,Chemical goods,Soil conditioner,Daman,Naubise
+SHP-065,araniko,900,Industrial items,Machinery,Panchkhal,Kalimati
+SHP-066,bp_highway,1500,Heavy metals,Copper,Banepa,Kalimati
+SHP-067,tribhuvan,300,Heavy metals,Steel,Naubise,Kalimati
+SHP-068,bp_highway,900,Farming goods,Farm tools,Dhulikhel,Kalimati
+SHP-069,tribhuvan,500,Industrial items,Industrial materials,Palung,Naubise
+SHP-070,bp_highway,1200,Heavy metals,Steel,Nepalthok,Banepa
+SHP-071,araniko,2000,Farming goods,Seeds,Banepa,Kalimati
+SHP-072,tribhuvan,2000,Heavy metals,Aluminum,Naubise,Kalimati
+SHP-073,araniko,1200,Industrial items,Spare parts,Banepa,Bhaktapur
+SHP-074,bp_highway,1200,Industrial items,Machinery,Dhulikhel,Banepa
+SHP-075,araniko,1500,Industrial items,Industrial materials,Banepa,Kalimati
+SHP-076,bp_highway,900,Chemical goods,Soil conditioner,Banepa,Kalimati
+SHP-077,prithvi,2000,Industrial items,Machinery,Dhading,Kalimati
+SHP-078,bp_highway,900,Heavy metals,Steel,Dhulikhel,Kalimati
+SHP-079,araniko,1200,Industrial items,Industrial materials,Panchkhal,Bhaktapur
+SHP-080,tribhuvan,700,Industrial items,Industrial materials,Hetauda,Palung
+SHP-081,bp_highway,1500,Farming goods,Animal feed,Sindhuli,Banepa
+SHP-082,prithvi,2000,Chemical goods,Paint,Mugling,Kalimati
+SHP-083,araniko,300,Chemical goods,Cleaning agent,Panchkhal,Bhaktapur
+SHP-084,araniko,700,Industrial items,Machinery,Panchkhal,Kalimati
+SHP-085,tribhuvan,1200,Heavy metals,Iron,Palung,Daman
+SHP-086,tribhuvan,1200,Heavy metals,Aluminum,Palung,Daman
+SHP-087,tribhuvan,1500,Farming goods,Irrigation supplies,Daman,Naubise
+SHP-088,tribhuvan,700,Heavy metals,Steel,Naubise,Kalimati
+SHP-089,araniko,1500,Industrial items,Industrial materials,Banepa,Kalimati
+SHP-090,araniko,500,Industrial items,Spare parts,Panchkhal,Banepa
+SHP-091,tribhuvan,1200,Farming goods,Farm tools,Daman,Naubise
+SHP-092,tribhuvan,700,Chemical goods,Fertilizer,Naubise,Kalimati
+SHP-093,bp_highway,1200,Farming goods,Animal feed,Khurkot,Banepa
+SHP-094,bp_highway,1500,Chemical goods,Fertilizer,Nepalthok,Banepa
+SHP-095,prithvi,1200,Farming goods,Animal feed,Narayangadh,Dhading
+SHP-096,araniko,1500,Industrial items,Machinery,Panchkhal,Banepa
+SHP-097,araniko,1200,Farming goods,Animal feed,Banepa,Kalimati
+SHP-098,araniko,1500,Farming goods,Seeds,Banepa,Bhaktapur
+SHP-099,bp_highway,2000,Heavy metals,Aluminum,Banepa,Kalimati
+SHP-100,prithvi,2000,Industrial items,Machinery,Malekhu,Dhading
+SHP-101,tribhuvan,700,Farming goods,Irrigation supplies,Daman,Naubise
+SHP-102,bp_highway,900,Chemical goods,Cleaning agent,Banepa,Kalimati
+SHP-103,prithvi,1500,Industrial items,Industrial materials,Malekhu,Kalimati
+SHP-104,prithvi,500,Chemical goods,Fertilizer,Malekhu,Kalimati
+SHP-105,prithvi,300,Heavy metals,Metal scrap,Mugling,Dhading
+SHP-106,tribhuvan,700,Industrial items,Industrial materials,Palung,Naubise
+SHP-107,prithvi,2000,Industrial items,Industrial materials,Dhading,Kalimati
+SHP-108,prithvi,1500,Farming goods,Animal feed,Dhading,Kalimati
+SHP-109,bp_highway,2000,Farming goods,Seeds,Nepalthok,Kalimati
+SHP-110,araniko,300,Industrial items,Spare parts,Panchkhal,Banepa
+SHP-111,tribhuvan,300,Heavy metals,Metal scrap,Hetauda,Palung
+SHP-112,araniko,500,Heavy metals,Metal scrap,Panchkhal,Banepa
+SHP-113,bp_highway,1200,Heavy metals,Iron,Nepalthok,Dhulikhel
+SHP-114,prithvi,700,Heavy metals,Iron,Malekhu,Dhading
+SHP-115,prithvi,1500,Chemical goods,Soil conditioner,Narayangadh,Dhading
+SHP-116,bp_highway,1200,Farming goods,Seeds,Khurkot,Banepa
+SHP-117,prithvi,500,Industrial items,Industrial materials,Narayangadh,Mugling
+SHP-118,tribhuvan,900,Farming goods,Seeds,Naubise,Kalimati
+SHP-119,prithvi,1500,Farming goods,Irrigation supplies,Narayangadh,Mugling
+SHP-120,tribhuvan,2000,Industrial items,Spare parts,Hetauda,Kalimati
+SHP-121,tribhuvan,300,Chemical goods,Cleaning agent,Palung,Daman
+SHP-122,bp_highway,700,Farming goods,Irrigation supplies,Banepa,Kalimati
+SHP-123,tribhuvan,1200,Industrial items,Machinery,Hetauda,Daman
+SHP-124,tribhuvan,900,Heavy metals,Aluminum,Daman,Kalimati
+SHP-125,tribhuvan,900,Chemical goods,Cleaning agent,Naubise,Kalimati
+SHP-126,araniko,700,Heavy metals,Aluminum,Panchkhal,Banepa
+SHP-127,prithvi,300,Industrial items,Machinery,Malekhu,Dhading
+SHP-128,prithvi,1200,Farming goods,Seeds,Dhading,Kalimati
+SHP-129,tribhuvan,2000,Chemical goods,Cleaning agent,Daman,Kalimati
+SHP-130,prithvi,1200,Heavy metals,Iron,Dhading,Kalimati
+SHP-131,prithvi,700,Farming goods,Seeds,Malekhu,Dhading
+SHP-132,tribhuvan,2000,Chemical goods,Cleaning agent,Hetauda,Daman
+SHP-133,araniko,1500,Farming goods,Farm tools,Banepa,Bhaktapur
+SHP-134,bp_highway,2000,Heavy metals,Metal scrap,Dhulikhel,Banepa
+SHP-135,bp_highway,1500,Chemical goods,Fertilizer,Banepa,Kalimati
+SHP-136,tribhuvan,900,Industrial items,Spare parts,Palung,Naubise
+SHP-137,araniko,1500,Farming goods,Seeds,Panchkhal,Banepa
+SHP-138,bp_highway,2000,Chemical goods,Fertilizer,Nepalthok,Banepa
+SHP-139,tribhuvan,900,Industrial items,Spare parts,Daman,Naubise
+SHP-140,prithvi,700,Industrial items,Machinery,Malekhu,Kalimati
+SHP-141,araniko,300,Heavy metals,Aluminum,Bhaktapur,Kalimati
+SHP-142,prithvi,500,Farming goods,Animal feed,Mugling,Dhading
+SHP-143,araniko,700,Chemical goods,Fertilizer,Banepa,Kalimati
+SHP-144,bp_highway,500,Industrial items,Industrial materials,Khurkot,Banepa
+SHP-145,prithvi,900,Chemical goods,Paint,Narayangadh,Kalimati
+SHP-146,prithvi,2000,Farming goods,Irrigation supplies,Dhading,Kalimati
+SHP-147,araniko,300,Industrial items,Machinery,Banepa,Bhaktapur
+SHP-148,tribhuvan,2000,Farming goods,Seeds,Naubise,Kalimati
+SHP-149,bp_highway,900,Industrial items,Industrial materials,Sindhuli,Banepa
+SHP-150,araniko,1500,Farming goods,Animal feed,Banepa,Bhaktapur
+SHP-151,prithvi,1200,Chemical goods,Soil conditioner,Malekhu,Kalimati
+SHP-152,bp_highway,500,Chemical goods,Soil conditioner,Nepalthok,Dhulikhel
+SHP-153,bp_highway,1200,Heavy metals,Steel,Khurkot,Kalimati
+SHP-154,tribhuvan,2000,Industrial items,Industrial materials,Daman,Kalimati
+SHP-155,bp_highway,900,Chemical goods,Paint,Dhulikhel,Kalimati
+SHP-156,araniko,1200,Chemical goods,Cleaning agent,Bhaktapur,Kalimati
+SHP-157,araniko,900,Industrial items,Machinery,Panchkhal,Bhaktapur
+SHP-158,araniko,300,Chemical goods,Paint,Banepa,Bhaktapur
+SHP-159,tribhuvan,2000,Heavy metals,Copper,Naubise,Kalimati
+SHP-160,prithvi,900,Chemical goods,Cleaning agent,Narayangadh,Malekhu
+SHP-161,prithvi,500,Industrial items,Spare parts,Mugling,Dhading
+SHP-162,araniko,700,Industrial items,Spare parts,Banepa,Bhaktapur
+SHP-163,araniko,300,Farming goods,Seeds,Bhaktapur,Kalimati
+SHP-164,araniko,700,Heavy metals,Copper,Panchkhal,Kalimati
+SHP-165,bp_highway,700,Farming goods,Irrigation supplies,Khurkot,Nepalthok
+SHP-166,araniko,1200,Industrial items,Industrial materials,Banepa,Bhaktapur
+SHP-167,prithvi,1500,Industrial items,Industrial materials,Malekhu,Dhading
+SHP-168,araniko,700,Heavy metals,Iron,Banepa,Kalimati
+SHP-169,bp_highway,500,Heavy metals,Iron,Sindhuli,Dhulikhel
+SHP-170,prithvi,1200,Chemical goods,Cleaning agent,Mugling,Kalimati
+SHP-171,tribhuvan,500,Heavy metals,Iron,Palung,Kalimati
+SHP-172,tribhuvan,300,Industrial items,Spare parts,Palung,Naubise
+SHP-173,araniko,2000,Industrial items,Machinery,Bhaktapur,Kalimati
+SHP-174,araniko,2000,Industrial items,Machinery,Banepa,Kalimati
+SHP-175,tribhuvan,2000,Farming goods,Irrigation supplies,Naubise,Kalimati
+SHP-176,bp_highway,2000,Heavy metals,Copper,Sindhuli,Banepa
+SHP-177,araniko,1200,Chemical goods,Fertilizer,Banepa,Bhaktapur
+SHP-178,bp_highway,700,Industrial items,Industrial materials,Khurkot,Kalimati
+SHP-179,prithvi,500,Industrial items,Spare parts,Narayangadh,Kalimati
+SHP-180,prithvi,900,Farming goods,Animal feed,Dhading,Kalimati
+SHP-181,araniko,500,Chemical goods,Cleaning agent,Panchkhal,Kalimati
+SHP-182,araniko,2000,Heavy metals,Iron,Panchkhal,Bhaktapur
+SHP-183,tribhuvan,1500,Heavy metals,Aluminum,Naubise,Kalimati
+SHP-184,prithvi,300,Farming goods,Animal feed,Mugling,Kalimati
+SHP-185,tribhuvan,300,Farming goods,Animal feed,Daman,Naubise
+SHP-186,prithvi,500,Industrial items,Industrial materials,Dhading,Kalimati
+SHP-187,prithvi,2000,Industrial items,Industrial materials,Narayangadh,Malekhu
+SHP-188,bp_highway,700,Industrial items,Machinery,Banepa,Kalimati
+SHP-189,bp_highway,1200,Industrial items,Machinery,Sindhuli,Kalimati
+SHP-190,araniko,300,Chemical goods,Paint,Banepa,Bhaktapur
+SHP-191,tribhuvan,700,Farming goods,Seeds,Daman,Naubise
+SHP-192,araniko,500,Chemical goods,Cleaning agent,Panchkhal,Banepa
+SHP-193,araniko,1200,Farming goods,Animal feed,Bhaktapur,Kalimati
+SHP-194,tribhuvan,1500,Heavy metals,Iron,Hetauda,Kalimati
+SHP-195,prithvi,700,Heavy metals,Steel,Mugling,Malekhu
+SHP-196,araniko,700,Industrial items,Industrial materials,Banepa,Kalimati
+SHP-197,prithvi,2000,Heavy metals,Copper,Malekhu,Dhading
+SHP-198,araniko,700,Chemical goods,Cleaning agent,Banepa,Kalimati
+SHP-199,tribhuvan,900,Farming goods,Animal feed,Naubise,Kalimati
+SHP-200,araniko,2000,Farming goods,Seeds,Bhaktapur,Kalimati

@@ -11,9 +11,9 @@ security = HTTPBearer()
 
 # Demo users (password is hashed or kept simple for the MVP)
 USERS = {
-    "farmer@farkada.ai": {
+    "shipper@farkada.ai": {
         "password": "password123",
-        "role": "farmer",
+        "role": "shipper",
         "name": "Sita Gurung",
         "location": "Malekhu",
     },

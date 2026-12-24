@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import LoginPanel, { AuthUser } from "@/components/LoginPanel";
-import FarmerPanel from "@/components/FramerPanel"
+import ShipperPanel from "@/components/ShipperPanel"
 import DriverPanel from "@/components/DriverPanel"
 
 export default function Home() {
@@ -13,7 +13,13 @@ export default function Home() {
     const savedUser = localStorage.getItem("farkada_user");
     const savedToken = localStorage.getItem("farkada_token");
     if (savedUser && savedToken) {
-      setUser(JSON.parse(savedUser));
+      const parsedUser = JSON.parse(savedUser);
+      if (parsedUser.role === "shipper" || parsedUser.role === "driver") {
+        setUser(parsedUser);
+      } else {
+        localStorage.removeItem("farkada_token");
+        localStorage.removeItem("farkada_user");
+      }
     }
     setChecking(false);
   }, []);
@@ -51,7 +57,9 @@ export default function Home() {
         </button>
       </div>
 
-      {user.role === "farmer" ? <FarmerPanel /> : <DriverPanel />}
+      {user.role === "shipper"
+        ? <ShipperPanel shipperName={user.name} />
+        : <DriverPanel preferredDriverId={user.driver_id ?? null} />}
     </main>
   );
 }

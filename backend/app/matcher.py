@@ -1,9 +1,9 @@
 from app.graph import shortest_path
 
 
-def evaluate_match(driver: dict, producer: dict, max_detour_km: float = 35.0, blocked_edge=None):
+def evaluate_match(driver: dict, shipper: dict, max_detour_km: float = 35.0, blocked_edge=None):
     remaining_cap = driver["max_weight"] - driver["current_weight"]
-    if remaining_cap < producer["weight"]:
+    if remaining_cap < shipper["weight"]:
         return None  # Hard filter: not enough space
 
     # 1. Driver's normal route
@@ -13,31 +13,29 @@ def evaluate_match(driver: dict, producer: dict, max_detour_km: float = 35.0, bl
 
     # 2. Check exact corridor match (0 km detour)
     is_on_route = (
-        producer["start"] in driver_path
-        and producer["end"] in driver_path
-        and driver_path.index(producer["start"]) < driver_path.index(producer["end"])
+        shipper["start"] in driver_path
+        and shipper["end"] in driver_path
+        and driver_path.index(shipper["start"]) < driver_path.index(shipper["end"])
     )
 
     if is_on_route:
         detour_km = 0.0
     else:
         # 3. Calculate real detour via graph
-        leg1, _ = shortest_path(driver["start"], producer["start"], blocked_edge=blocked_edge)
-        leg2, _ = shortest_path(producer["start"], producer["end"], blocked_edge=blocked_edge)
-        leg3, _ = shortest_path(producer["end"], driver["end"], blocked_edge=blocked_edge)
+        leg1, _ = shortest_path(driver["start"], shipper["start"], blocked_edge=blocked_edge)
+        leg2, _ = shortest_path(shipper["start"], shipper["end"], blocked_edge=blocked_edge)
+        leg3, _ = shortest_path(shipper["end"], driver["end"], blocked_edge=blocked_edge)
         detour_km = (leg1 + leg2 + leg3) - base_dist
 
         if detour_km == float("inf") or detour_km > max_detour_km:
             return None  # Detour too far
 
     # 4. Compute score (swap this line for model.predict_proba() when using matcher_model.pkl)
-    weight_fit_ratio = producer["weight"] / remaining_cap
-    is_perishable = 1 if producer["type"].lower() in ["tomato", "cauliflower", "leafy greens"] else 0
+    weight_fit_ratio = shipper["weight"] / remaining_cap
 
     score = (
-        (1.0 - (detour_km / max_detour_km)) * 0.55
+        (1.0 - (detour_km / max_detour_km)) * 0.65
         + weight_fit_ratio * 0.35
-        + is_perishable * 0.10
     )
 
     return {
@@ -50,10 +48,10 @@ def evaluate_match(driver: dict, producer: dict, max_detour_km: float = 35.0, bl
     }
 
 
-def find_best_driver(producer: dict, drivers: list, blocked_edge=None):
+def find_best_driver(shipper: dict, drivers: list, blocked_edge=None):
     matches = []
     for d in drivers:
-        result = evaluate_match(d, producer, blocked_edge=blocked_edge)
+        result = evaluate_match(d, shipper, blocked_edge=blocked_edge)
         if result:
             matches.append(result)
 

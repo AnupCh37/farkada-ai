@@ -4,11 +4,11 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import train_test_split
 
-# 1. Generate synthetic (driver, producer) pair features
+# 1. Generate synthetic (driver, shipper) pair features
 np.random.seed(42)
 n = 2000
 
-weight_fit_ratio = np.random.uniform(0.1, 1.0, n)   # producer_weight / remaining_cap
+weight_fit_ratio = np.random.uniform(0.1, 1.0, n)   # shipment_weight / remaining_cap
 detour_km = np.random.uniform(0, 40, n)             # extra km required
 is_on_corridor = np.random.choice([0, 1], n, p=[0.25, 0.75])
 is_perishable = np.random.choice([0, 1], n, p=[0.5, 0.5])

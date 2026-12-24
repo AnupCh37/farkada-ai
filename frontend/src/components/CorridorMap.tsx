@@ -24,9 +24,11 @@ const NODE_COORDS: Record<string, [number, number]> = {
 
 interface CorridorMapProps {
   route: string[];              // Green line: backhaul truck route
-  feederRoute?: string[];       // Red line: farmer -> syndicate hub
+  feederRoute?: string[];         // Red line: shipper -> syndicate hub
   blockedEdge: string[] | null;
   pickupNode?: string | null;
+  shipperPickupNode?: string | null;
+  shipperDropoffNode?: string | null;
 }
 
 async function fetchRoadGeometry(points: [number, number][]): Promise<[number, number][]> {
@@ -52,6 +54,8 @@ export default function CorridorMap({
   feederRoute = [],
   blockedEdge,
   pickupNode,
+  shipperPickupNode,
+  shipperDropoffNode,
 }: CorridorMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -99,7 +103,7 @@ export default function CorridorMap({
         }
       }
 
-      // 2. Leg 1: Feeder route (SOLID RED) — Farmer brings produce to Syndicate Hub
+      // 2. Leg 1: Feeder route (SOLID RED) — Shipper brings goods to Syndicate Hub
       const feederPts = feederRoute.map((n) => NODE_COORDS[n]).filter(Boolean);
       if (feederPts.length >= 2) {
         const feederRoad = await fetchRoadGeometry(feederPts);
@@ -109,7 +113,7 @@ export default function CorridorMap({
           weight: 5,
           opacity: 0.95,
         })
-          .bindTooltip("Bring produce here (First-mile to Syndicate Hub)")
+          .bindTooltip("Bring goods here (First-mile to Syndicate Hub)")
           .addTo(group!);
         allBounds.push(...feederRoad);
       }
@@ -133,7 +137,7 @@ export default function CorridorMap({
         map!.fitBounds(L.latLngBounds(allBounds), { padding: [40, 40] });
       }
 
-      // 4. Markers for Feeder Start (Farmer)
+      // 4. Markers for Feeder Start (Shipper)
       if (feederRoute.length > 0) {
         const startCoord = NODE_COORDS[feederRoute[0]];
         if (startCoord) {
@@ -144,7 +148,7 @@ export default function CorridorMap({
             weight: 2,
             fillOpacity: 1,
           })
-            .bindPopup(`<strong>${feederRoute[0]}</strong><br/>Farmer Origin (Start)`)
+            .bindPopup(`<strong>${feederRoute[0]}</strong><br/>Shipper Origin (Start)`)
             .addTo(group!);
         }
       }
@@ -154,22 +158,36 @@ export default function CorridorMap({
         const coord = NODE_COORDS[node];
         if (!coord) return;
         const isHub = pickupNode && node === pickupNode;
+        const isShipperPickup = shipperPickupNode && node === shipperPickupNode;
+        const isShipperDropoff = shipperDropoffNode && node === shipperDropoffNode;
         const isEnd = idx === route.length - 1;
 
         L.circleMarker(coord, {
-          radius: isHub ? 10 : isEnd ? 8 : 5,
-          fillColor: isHub ? "#f59e0b" : isEnd ? "#047857" : "#10b981",
+          radius: isShipperPickup || isHub ? 10 : isShipperDropoff || isEnd ? 8 : 5,
+          fillColor: isShipperPickup
+            ? "#dc2626"
+            : isShipperDropoff
+              ? "#2563eb"
+              : isHub
+                ? "#f59e0b"
+                : isEnd
+                  ? "#047857"
+                  : "#10b981",
           color: "#fff",
           weight: 2,
           fillOpacity: 1,
         })
           .bindPopup(
             `<strong>${node}</strong><br/>${
-              isHub
-                ? "Syndicate / Transfer Hub"
-                : isEnd
-                ? "Final Destination"
-                : `Truck Stop #${idx}`
+              isShipperPickup
+                ? "Shipper Pickup"
+                : isShipperDropoff
+                  ? "Shipper Drop-off"
+                  : isHub
+                    ? "Syndicate / Transfer Hub"
+                    : isEnd
+                      ? "Final Destination"
+                      : `Truck Stop #${idx}`
             }`
           )
           .addTo(group!);
@@ -180,7 +198,7 @@ export default function CorridorMap({
     return () => {
       cancelled = true;
     };
-  }, [route, feederRoute, blockedEdge, pickupNode]);
+  }, [route, feederRoute, blockedEdge, pickupNode, shipperPickupNode, shipperDropoffNode]);
 
   return (
     <div
