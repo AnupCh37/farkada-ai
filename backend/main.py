@@ -1,4 +1,6 @@
 from datetime import date
+import re
+import sqlite3
 from threading import Lock
 from typing import Literal, Optional
 from uuid import uuid4
@@ -7,7 +9,13 @@ from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from app.auth import authenticate_user, create_access_token, get_current_user
+from app.auth import (
+    authenticate_user,
+    create_access_token,
+    get_current_user,
+    get_registered_drivers,
+    register_user,
+)
 from app.backhaul import get_request_capacity, get_trip_capacity, request_matches_trip
 from app.graph import ROAD_GRAPH, shortest_path
 from app.matcher import find_best_driver
@@ -55,6 +63,19 @@ class DisruptionRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+
+class RegistrationRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8)
+    password_confirmation: str = Field(min_length=8)
+    role: Literal["shipper", "driver"]
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(min_length=1, max_length=40)
+    vehicle_id: Optional[str] = None
+    load_limit: Optional[float] = Field(default=None, gt=0)
+    license_number: Optional[str] = None
+    pan_number: str = Field(min_length=1, max_length=80)
 
 
 class TripCreate(BaseModel):
@@ -164,7 +185,7 @@ def get_corridor():
 
 @app.get("/api/drivers")
 def get_drivers():
-    return drivers_df.to_dict(orient="records")
+    return drivers_df.to_dict(orient="records") + get_registered_drivers()
 
 
 @app.get("/api/shippers")
@@ -184,10 +205,16 @@ def create_trip(req: TripCreate):
     if req.start == req.end:
         raise HTTPException(status_code=400, detail="Start and destination cannot be the same.")
 
-    matching_drivers = drivers_df[drivers_df["driver_id"] == req.driver_id]
-    if matching_drivers.empty:
+    driver = next(
+        (
+            item
+            for item in drivers_df.to_dict(orient="records") + get_registered_drivers()
+            if item["driver_id"] == req.driver_id
+        ),
+        None,
+    )
+    if not driver:
         raise HTTPException(status_code=404, detail="Driver not found.")
-    driver = matching_drivers.iloc[0].to_dict()
     _, route = shortest_path(req.start, req.end, blocked_edge=BLOCKED_EDGE)
     if not route:
         raise HTTPException(status_code=400, detail="No available road route for these stops.")
@@ -428,6 +455,38 @@ def login(req: LoginRequest):
             "driver_id": user.get("driver_id"),
         },
     }
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(req: RegistrationRequest):
+    email = req.email.lower().strip()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    if req.password != req.password_confirmation:
+        raise HTTPException(status_code=400, detail="Passwords do not match.")
+    if req.role == "driver" and not all(
+        (req.vehicle_id, req.load_limit, req.license_number)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Drivers must provide a vehicle ID, load limit, and license number.",
+        )
+    try:
+        return register_user(
+            email=email,
+            role=req.role,
+            name=req.name,
+            phone=req.phone,
+            vehicle_id=req.vehicle_id,
+            load_limit=req.load_limit,
+            license_number=req.license_number,
+            pan_number=req.pan_number,
+            password=req.password,
+        )
+    except sqlite3.IntegrityError:
+        raise HTTPException(
+            status_code=409, detail="An account with this email already exists."
+        )
 
 
 @app.get("/api/auth/me")

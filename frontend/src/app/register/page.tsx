@@ -2,20 +2,59 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Sprout, Truck } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 
-type AccountType = "driver" | "farmer";
+type AccountType = "driver" | "shipper";
 
 const fieldClassName =
   "w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
 
 export default function RegisterPage() {
+  const router = useRouter();
   const [accountType, setAccountType] = useState<AccountType>("driver");
-  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitted(true);
+    setError("");
+    const formData = new FormData(event.currentTarget);
+    const password = String(formData.get("password") || "");
+    const passwordConfirmation = String(formData.get("passwordConfirmation") || "");
+    if (password !== passwordConfirmation) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await apiFetch("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          role: accountType,
+          name: formData.get("name"),
+          phone: formData.get("phone"),
+          email: formData.get("email"),
+          password,
+          password_confirmation: passwordConfirmation,
+          vehicle_id: formData.get("vehicleId") || null,
+          load_limit: formData.get("loadLimit")
+            ? Number(formData.get("loadLimit"))
+            : null,
+          license_number: formData.get("license") || null,
+          pan_number: formData.get("pan"),
+        }),
+      });
+      localStorage.removeItem("farkada_token");
+      localStorage.removeItem("farkada_user");
+      router.push("/sign-in");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Registration failed.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -41,7 +80,7 @@ export default function RegisterPage() {
               aria-pressed={accountType === "driver"}
               onClick={() => {
                 setAccountType("driver");
-                setSubmitted(false);
+                setError("");
               }}
               className={`flex items-center gap-3 rounded-xl border p-4 text-left transition ${
                 accountType === "driver"
@@ -59,13 +98,13 @@ export default function RegisterPage() {
             </button>
             <button
               type="button"
-              aria-pressed={accountType === "farmer"}
+              aria-pressed={accountType === "shipper"}
               onClick={() => {
-                setAccountType("farmer");
-                setSubmitted(false);
+                setAccountType("shipper");
+                setError("");
               }}
               className={`flex items-center gap-3 rounded-xl border p-4 text-left transition ${
-                accountType === "farmer"
+                accountType === "shipper"
                   ? "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600"
                   : "border-slate-200 hover:border-slate-300"
               }`}
@@ -80,16 +119,13 @@ export default function RegisterPage() {
             </button>
           </div>
 
-          {submitted && (
-            <div
-              role="status"
-              className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
-            >
-              Your details are ready. Registration is not connected to a backend yet.
+          {error && (
+            <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {error}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} onChange={() => setSubmitted(false)} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="name" className="mb-1.5 block text-sm font-medium text-slate-700">Name</label>
               <input id="name" name="name" type="text" autoComplete="name" placeholder="Your full name" className={fieldClassName} required />
@@ -97,6 +133,18 @@ export default function RegisterPage() {
             <div>
               <label htmlFor="phone" className="mb-1.5 block text-sm font-medium text-slate-700">Phone number</label>
               <input id="phone" name="phone" type="tel" autoComplete="tel" placeholder="98XXXXXXXX" className={fieldClassName} required />
+            </div>
+            <div>
+              <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-slate-700">Email</label>
+              <input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" className={fieldClassName} required />
+            </div>
+            <div>
+              <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-700">Password</label>
+              <input id="password" name="password" type="password" autoComplete="new-password" minLength={8} className={fieldClassName} required />
+            </div>
+            <div>
+              <label htmlFor="passwordConfirmation" className="mb-1.5 block text-sm font-medium text-slate-700">Confirm password</label>
+              <input id="passwordConfirmation" name="passwordConfirmation" type="password" autoComplete="new-password" minLength={8} className={fieldClassName} required />
             </div>
 
             {accountType === "driver" && (
@@ -123,9 +171,10 @@ export default function RegisterPage() {
 
             <button
               type="submit"
+              disabled={loading}
               className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
             >
-              Continue as {accountType === "driver" ? "Driver" : "Farmer"}
+              {loading ? "Creating account..." : `Create ${accountType} account`}
             </button>
           </form>
 
@@ -137,7 +186,7 @@ export default function RegisterPage() {
           </p>
         </section>
         <p className="mt-5 text-center text-xs text-slate-500">
-          Registration is a frontend demo; your details are not sent or saved.
+          Your registration details are saved with your account.
         </p>
       </div>
     </main>

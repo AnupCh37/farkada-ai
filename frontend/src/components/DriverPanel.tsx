@@ -9,6 +9,8 @@ interface Driver {
   max_weight: number;
   start: string;
   end: string;
+  name?: string;
+  vehicle_id?: string;
 }
 
 interface Trip {
@@ -167,7 +169,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
       <form onSubmit={publishTrip} className="p-4 bg-slate-50 border rounded-xl space-y-4">
         <h3 className="font-bold text-slate-800">Publish a planned trip</h3>
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Demo driver</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Driver</label>
           <select
             value={selectedDriverId}
             onChange={(event) => {
@@ -180,7 +182,9 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
           >
             {drivers.map((driver) => (
               <option key={driver.driver_id} value={driver.driver_id}>
-                {driver.driver_id} · {driver.max_weight} kg truck
+                {driver.name || driver.driver_id}
+                {driver.vehicle_id ? ` · ${driver.vehicle_id}` : ""}
+                {` · ${driver.max_weight} kg truck`}
               </option>
             ))}
           </select>
