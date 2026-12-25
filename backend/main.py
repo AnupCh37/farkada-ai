@@ -137,6 +137,10 @@ class TransportRequestCreate(BaseModel):
     departure_date: date
 
 
+class SelectDriverRequest(BaseModel):
+    trip_id: str = Field(min_length=1)
+
+
 TRIP_SELECT = """
 SELECT t.trip_id, t.driver_user_id, u.driver_id, t.start, t.end,
     t.route_json, t.stop_order_json, t.departure_date, t.starting_weight, t.max_weight,
@@ -581,6 +585,85 @@ def _matching_trips(connection: sqlite3.Connection, request: dict) -> list[dict]
     return matches
 
 
+def _waiting_driver_offers(
+    connection: sqlite3.Connection, request: dict
+) -> list[dict]:
+    rows = connection.execute(
+        """
+        SELECT offer.trip_id, offer.created_at, trip.departure_date, driver.driver_id
+        FROM request_driver_offers AS offer
+        JOIN trips AS trip ON trip.trip_id = offer.trip_id
+        JOIN users AS driver ON driver.id = trip.driver_user_id
+        WHERE offer.request_id = ?
+        ORDER BY offer.created_at, trip.trip_id
+        """,
+        (request["request_id"],),
+    ).fetchall()
+    offers = []
+    for row in rows:
+        trip = _get_trip(connection, row["trip_id"])
+        if not trip:
+            continue
+        plan = _plan_request_for_trip(
+            connection,
+            trip,
+            _get_trip_requests(connection, trip["trip_id"]),
+            request,
+        )
+        offers.append({
+            "trip_id": trip["trip_id"],
+            "driver_id": row["driver_id"],
+            "departure_date": row["departure_date"],
+            "route": plan["route"] if plan else trip["route"],
+            "request_capacity": plan["request_capacity"] if plan else 0,
+            "can_select": bool(plan and plan["can_accept"]),
+            "created_at": row["created_at"],
+        })
+    return offers
+
+
+def _has_driver_offer(
+    connection: sqlite3.Connection, request_id: str, trip_id: str
+) -> bool:
+    return connection.execute(
+        """
+        SELECT 1 FROM request_driver_offers
+        WHERE request_id = ? AND trip_id = ?
+        """,
+        (request_id, trip_id),
+    ).fetchone() is not None
+
+
+def _request_offer_driver_user_ids(
+    connection: sqlite3.Connection, request_id: str
+) -> set[int]:
+    rows = connection.execute(
+        """
+        SELECT DISTINCT trip.driver_user_id
+        FROM request_driver_offers AS offer
+        JOIN trips AS trip ON trip.trip_id = offer.trip_id
+        WHERE offer.request_id = ?
+        """,
+        (request_id,),
+    ).fetchall()
+    return {row["driver_user_id"] for row in rows}
+
+
+def _request_offer_driver_user_ids_for_trip(
+    connection: sqlite3.Connection, trip_id: str
+) -> set[int]:
+    rows = connection.execute(
+        """
+        SELECT DISTINCT trip.driver_user_id
+        FROM request_driver_offers AS offer
+        JOIN trips AS trip ON trip.trip_id = offer.trip_id
+        WHERE offer.trip_id = ?
+        """,
+        (trip_id,),
+    ).fetchall()
+    return {row["driver_user_id"] for row in rows}
+
+
 def _matching_driver_user_ids(
     connection: sqlite3.Connection, request: dict
 ) -> list[int]:
@@ -617,10 +700,10 @@ def _pending_shipper_ids_for_trip(
         for request in (_request_from_row(row) for row in rows)
         if (
             (plan := _plan_request_for_trip(
-            connection,
-            trip,
-            _get_trip_requests(connection, trip["trip_id"]),
-            request,
+                connection,
+                trip,
+                _get_trip_requests(connection, trip["trip_id"]),
+                request,
             ))
             and plan["can_accept"]
         )
@@ -913,7 +996,18 @@ def get_transport_requests(current_user: dict = Depends(get_current_user)):
             + " WHERE r.shipper_user_id = ? ORDER BY r.created_at DESC",
             (shipper["id"],),
         ).fetchall()
-        return [_public_request(_request_from_row(row)) for row in rows]
+        requests = [_request_from_row(row) for row in rows]
+        return [
+            {
+                **_public_request(request),
+                "waiting_offers": (
+                    _waiting_driver_offers(connection, request)
+                    if request["status"] == "pending"
+                    else []
+                ),
+            }
+            for request in requests
+        ]
 
 
 @app.get("/api/requests/{request_id}")
@@ -931,8 +1025,8 @@ def get_transport_request(
         return {
             "request": _public_request(request),
             "trip": _get_trip_capacity(connection, trip) if trip else None,
-            "matching_trips": (
-                _matching_trips(connection, request)
+            "waiting_offers": (
+                _waiting_driver_offers(connection, request)
                 if request["status"] == "pending"
                 else []
             ),
@@ -955,6 +1049,11 @@ def get_request_tracking(
             return {
                 "request": _public_request(request),
                 "trip": None,
+                "waiting_offers": (
+                    _waiting_driver_offers(connection, request)
+                    if request["status"] == "pending"
+                    else []
+                ),
                 "current_location": None,
                 "route_points": _static_request_route_points(request),
             }
@@ -1092,10 +1191,111 @@ def create_transport_request(
         stored_request = _get_request(connection, request["request_id"])
         result = {
             "request": _public_request(stored_request),
-            "matching_trips": _matching_trips(connection, stored_request),
+            "waiting_offers": [],
         }
         driver_user_ids = _matching_driver_user_ids(connection, stored_request)
     event_hub.publish([shipper["id"], *driver_user_ids])
+    return result
+
+
+@app.post("/api/requests/{request_id}/select-driver")
+def select_request_driver(
+    request_id: str,
+    selection: SelectDriverRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    shipper = _require_account(current_user, "shipper")
+    initialize_database()
+    with database_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        request = _get_request(connection, request_id)
+        if not request or request["shipper_user_id"] != shipper["id"]:
+            raise HTTPException(status_code=404, detail="Transport request not found.")
+        trip = _get_trip(connection, selection.trip_id)
+        if (
+            request["status"] in ("accepted", "in_transit")
+            and request["trip_id"] == selection.trip_id
+            and trip
+        ):
+            return {
+                "request": _public_request(request),
+                "trip": _get_trip_capacity(connection, trip),
+                "waiting_offers": [],
+            }
+        if request["status"] != "pending" or request["trip_id"] is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Only a pending request can be assigned to a driver.",
+            )
+        if not trip or not _has_driver_offer(
+            connection,
+            request_id,
+            selection.trip_id,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="That driver has not offered to accept this shipment.",
+            )
+        if trip["status"] not in ("planned", "active"):
+            raise HTTPException(
+                status_code=409,
+                detail="That driver's trip is no longer accepting shipments.",
+            )
+        if request["departure_date"] != trip["departure_date"]:
+            raise HTTPException(
+                status_code=409,
+                detail="The driver's trip does not match the shipment date.",
+            )
+
+        assigned_requests = _get_trip_requests(connection, selection.trip_id)
+        plan = _plan_request_for_trip(
+            connection,
+            trip,
+            assigned_requests,
+            request,
+        )
+        if not plan or not plan["can_accept"]:
+            raise HTTPException(
+                status_code=409,
+                detail="The driver's trip no longer has a feasible route and capacity for this shipment.",
+            )
+
+        recipient_ids = _request_offer_driver_user_ids(connection, request_id)
+        recipient_ids.update(_matching_driver_user_ids(connection, request))
+        connection.execute(
+            """
+            UPDATE transport_requests
+            SET status = 'accepted', trip_id = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE request_id = ?
+            """,
+            (selection.trip_id, request_id),
+        )
+        connection.execute(
+            """
+            UPDATE trips
+            SET route_json = ?, stop_order_json = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE trip_id = ?
+            """,
+            (
+                json.dumps(plan["route"]),
+                json.dumps(plan["stop_order"]),
+                selection.trip_id,
+            ),
+        )
+        connection.execute(
+            "DELETE FROM request_driver_offers WHERE request_id = ?",
+            (request_id,),
+        )
+        updated_trip = _get_trip(connection, selection.trip_id)
+        recipient_ids.update(_trip_subscriber_ids(connection, updated_trip))
+        recipient_ids.add(shipper["id"])
+        result = {
+            "request": _public_request(_get_request(connection, request_id)),
+            "trip": _get_trip_capacity(connection, updated_trip),
+            "waiting_offers": [],
+        }
+
+    event_hub.publish(recipient_ids)
     return result
 
 
@@ -1117,12 +1317,19 @@ def cancel_transport_request(
                 detail="Only pending or accepted requests can be cancelled.",
             )
         recipient_ids = [shipper["id"]]
+        recipient_ids.extend(
+            _request_offer_driver_user_ids(connection, request_id)
+        )
         if request["trip_id"]:
             assigned_trip = _get_trip(connection, request["trip_id"])
             if assigned_trip:
                 recipient_ids.append(assigned_trip["driver_user_id"])
         else:
             recipient_ids.extend(_matching_driver_user_ids(connection, request))
+        connection.execute(
+            "DELETE FROM request_driver_offers WHERE request_id = ?",
+            (request_id,),
+        )
         connection.execute(
             """
             UPDATE transport_requests
@@ -1170,9 +1377,13 @@ def get_ai_backhaul_recommendations(
         )
         forecast_weekly_loads = predict_weekly_demand(models, demand_features)
         recommendations = []
+        offered_trip_ids = {
+            offer["trip_id"]
+            for offer in _waiting_driver_offers(connection, request)
+        }
 
         for match in _matching_trips(connection, request):
-            if not match["can_accept"]:
+            if not match["can_accept"] or match["trip_id"] not in offered_trip_ids:
                 continue
 
             trip = _get_trip(connection, match["trip_id"])
@@ -1302,12 +1513,16 @@ def get_trip_requests(
         assigned_requests = _get_trip_requests(connection, trip_id)
         result = []
         for request in candidates:
+            has_offer = (
+                request["status"] == "pending"
+                and _has_driver_offer(connection, request["request_id"], trip_id)
+            )
             plan = (
                 _plan_request_for_trip(connection, trip, assigned_requests, request)
                 if request["status"] == "pending"
                 else None
             )
-            if request["status"] == "pending" and not plan:
+            if request["status"] == "pending" and not plan and not has_offer:
                 continue
             capacity = (
                 plan["request_capacity"]
@@ -1318,9 +1533,11 @@ def get_trip_requests(
                 **_public_request(request),
                 "can_accept": (
                     request["status"] == "pending"
+                    and not has_offer
                     and bool(plan and plan["can_accept"])
                 ),
                 "request_capacity": capacity,
+                "offer_status": "waiting" if has_offer else None,
             })
         return result
 
@@ -1375,34 +1592,19 @@ def accept_transport_request(
 
         connection.execute(
             """
-            UPDATE transport_requests
-            SET status = 'accepted', trip_id = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE request_id = ?
+            INSERT INTO request_driver_offers (request_id, trip_id)
+            VALUES (?, ?)
+            ON CONFLICT(request_id, trip_id)
+            DO NOTHING
             """,
-            (trip_id, request_id),
+            (request_id, trip_id),
         )
-        connection.execute(
-            """
-            UPDATE trips
-            SET route_json = ?, stop_order_json = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE trip_id = ?
-            """,
-            (json.dumps(plan["route"]), json.dumps(plan["stop_order"]), trip_id),
-        )
-        updated_trip = _get_trip(connection, trip_id)
         result = {
-            "request": _public_request(_get_request(connection, request_id)),
-            "trip": _get_trip_capacity(connection, updated_trip),
+            "request": _public_request(request),
+            "offer_status": "waiting",
         }
-        trip_user_ids = {
-            row[0]
-            for row in connection.execute(
-                "SELECT DISTINCT shipper_user_id FROM transport_requests WHERE trip_id = ?",
-                (trip_id,),
-            ).fetchall()
-        }
-        trip_user_ids.update([driver["id"], request["shipper_user_id"]])
-    event_hub.publish(trip_user_ids)
+        recipient_ids = {driver["id"], request["shipper_user_id"]}
+    event_hub.publish(recipient_ids)
     return result
 
 
@@ -1545,6 +1747,27 @@ def _transition_trip(
                 "DELETE FROM trip_live_locations WHERE trip_id = ?",
                 (trip_id,),
             )
+        released_offer_rows = []
+        released_offer_driver_ids = set()
+        if action in ("complete", "cancel"):
+            released_offer_rows = connection.execute(
+                """
+                SELECT DISTINCT request.request_id, request.shipper_user_id
+                FROM request_driver_offers AS offer
+                JOIN transport_requests AS request
+                    ON request.request_id = offer.request_id
+                WHERE offer.trip_id = ?
+                """,
+                (trip_id,),
+            ).fetchall()
+            released_offer_driver_ids = _request_offer_driver_user_ids_for_trip(
+                connection,
+                trip_id,
+            )
+            connection.execute(
+                "DELETE FROM request_driver_offers WHERE trip_id = ?",
+                (trip_id,),
+            )
         if action == "cancel":
             connection.execute(
                 """
@@ -1561,11 +1784,24 @@ def _transition_trip(
         recipient_ids.update(
             request["shipper_user_id"] for request in assigned_requests
         )
-        if action == "cancel":
-            for request in assigned_requests:
-                recipient_ids.update(
-                    _matching_driver_user_ids(connection, request)
+        recipient_ids.update(released_offer_driver_ids)
+        recipient_ids.update(row["shipper_user_id"] for row in released_offer_rows)
+        if action in ("complete", "cancel"):
+            released_request_ids = {row["request_id"] for row in released_offer_rows}
+            if action == "cancel":
+                released_request_ids.update(
+                    request["request_id"]
+                    for request in assigned_requests
+                    if request["status"] == "accepted"
                 )
+            for released_request_id in released_request_ids:
+                request = _get_request(connection, released_request_id)
+                if request:
+                    recipient_ids.add(request["shipper_user_id"])
+                    if request["status"] == "pending":
+                        recipient_ids.update(
+                            _matching_driver_user_ids(connection, request)
+                        )
     event_hub.publish(recipient_ids)
     return result
 

@@ -120,6 +120,15 @@ class TripTrackingTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["request"]
 
+    def _select_driver(self, request, trip_id, shipper_headers):
+        response = self.client.post(
+            f"/api/requests/{request['request_id']}/select-driver",
+            headers=shipper_headers,
+            json={"trip_id": trip_id},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
     def test_driver_location_is_owner_scoped_and_deleted_when_trip_completes(self):
         trip = self._create_trip()
         trip_id = trip["trip_id"]
@@ -202,7 +211,7 @@ class TripTrackingTests(unittest.TestCase):
             ["pickup", "start", "end", "dropoff"],
         )
 
-    def test_active_trip_acceptance_reroutes_and_hides_other_shipper_identity(self):
+    def test_active_trip_offers_and_shipper_selection_reroute_and_hide_identity(self):
         trip = self._create_trip()
         initial_request = self._create_request(
             self.shipper_headers,
@@ -225,6 +234,12 @@ class TripTrackingTests(unittest.TestCase):
             headers=self.driver_headers,
         )
         self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(accepted.json()["request"]["status"], "pending")
+        self._select_driver(
+            initial_request,
+            trip["trip_id"],
+            self.shipper_headers,
+        )
         started = self.client.post(
             f"/api/trips/{trip['trip_id']}/start",
             headers=self.driver_headers,
@@ -259,6 +274,11 @@ class TripTrackingTests(unittest.TestCase):
             headers=self.driver_headers,
         )
         self.assertEqual(accepted_new_request.status_code, 200, accepted_new_request.text)
+        self._select_driver(
+            new_request,
+            trip["trip_id"],
+            self.other_shipper_headers,
+        )
         tracking = self.client.get(
             f"/api/trips/{trip['trip_id']}/tracking",
             headers=self.driver_headers,
@@ -330,6 +350,11 @@ class TripTrackingTests(unittest.TestCase):
             headers=self.driver_headers,
         )
         self.assertEqual(accepted.status_code, 200, accepted.text)
+        self._select_driver(
+            onboard,
+            trip["trip_id"],
+            self.shipper_headers,
+        )
         started = self.client.post(
             f"/api/trips/{trip['trip_id']}/start",
             headers=self.driver_headers,

@@ -111,6 +111,15 @@ def initialize_database() -> None:
                 ON transport_requests(shipper_user_id, status, departure_date);
             CREATE INDEX IF NOT EXISTS requests_trip_status
                 ON transport_requests(trip_id, status);
+            CREATE TABLE IF NOT EXISTS request_driver_offers (
+                request_id TEXT NOT NULL
+                    REFERENCES transport_requests(request_id) ON DELETE CASCADE,
+                trip_id TEXT NOT NULL REFERENCES trips(trip_id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (request_id, trip_id)
+            );
+            CREATE INDEX IF NOT EXISTS request_driver_offers_trip
+                ON request_driver_offers(trip_id, request_id);
             CREATE TABLE IF NOT EXISTS trip_live_locations (
                 trip_id TEXT PRIMARY KEY REFERENCES trips(trip_id) ON DELETE CASCADE,
                 latitude REAL NOT NULL,

@@ -27,14 +27,14 @@ const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
 
 const EMPTY_ROUTE: string[] = [];
 
-interface TripMatch {
+interface DriverOffer {
   trip_id: string;
   driver_id: string;
   route: string[];
   departure_date: string;
-  remaining_capacity: number;
   request_capacity: number;
-  can_accept: boolean;
+  can_select: boolean;
+  created_at: string;
 }
 
 interface TransportRequest {
@@ -42,6 +42,7 @@ interface TransportRequest {
   shipper_id: string;
   status: "pending" | "accepted" | "in_transit" | "delivered" | "cancelled";
   assigned_driver_id: string | null;
+  waiting_offers: DriverOffer[];
   start: string;
   end: string;
   start_location: MapLocation | null;
@@ -65,38 +66,8 @@ interface AssignedTrip {
 
 interface RequestResult {
   request: TransportRequest;
-  matching_trips: TripMatch[];
+  waiting_offers: DriverOffer[];
   assigned_trip?: AssignedTrip;
-}
-
-interface AIRecommendation {
-  trip_id: string;
-  driver_id: string;
-  departure_date: string;
-  route: string[];
-  available_capacity_kg: number;
-  route_distance_km: number;
-  detour_km: number;
-  synthetic_match_score_pct: number;
-  estimated_trip_hours: number;
-  forecast_weekly_loads: number;
-  estimated_incremental_cost_npr: number;
-  minimum_rate_floor_npr: number;
-}
-
-interface AIRecommendationResult {
-  model_source: string;
-  disclaimer: string;
-  cost_assumptions: {
-    fuel_price_npr_per_liter: number;
-    fuel_efficiency_km_per_liter: number;
-    maintenance_npr_per_km: number;
-    driver_time_npr_per_hour: number;
-    handling_npr_per_load: number;
-    default_wait_hours: number;
-    rate_margin_pct: number;
-  };
-  recommendations: AIRecommendation[];
 }
 
 interface ShipperPanelProps {
@@ -201,9 +172,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
   const [itemDescription, setItemDescription] = useState("");
   const [departureDate, setDepartureDate] = useState(localDateString(1));
   const [result, setResult] = useState<RequestResult | null>(null);
-  const [aiRecommendations, setAiRecommendations] = useState<AIRecommendationResult | null>(null);
-  const [loadingAiRecommendations, setLoadingAiRecommendations] = useState(false);
-  const [aiRecommendationsError, setAiRecommendationsError] = useState<string | null>(null);
+  const [selectingDriver, setSelectingDriver] = useState(false);
   const [shipmentTab, setShipmentTab] = useState<ShipmentTab>("current");
   const [loading, setLoading] = useState(false);
   const [loadingRequests, setLoadingRequests] = useState(true);
@@ -367,8 +336,6 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     event.preventDefault();
     setError(null);
     setResult(null);
-    setAiRecommendations(null);
-    setAiRecommendationsError(null);
     if (!pickupLocation || !dropoffLocation) {
       setError("Choose both a pickup and a drop-off location on the map.");
       return;
@@ -414,29 +381,34 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     }
   }
 
-  async function getAiRecommendations() {
+  async function selectDriver(tripId: string) {
     if (!result) return;
-    setLoadingAiRecommendations(true);
-    setAiRecommendations(null);
-    setAiRecommendationsError(null);
+    setSelectingDriver(true);
+    setError(null);
     try {
       const data = await apiFetch(
-        `/api/requests/${encodeURIComponent(result.request.request_id)}/ai-recommendations`,
-        { method: "POST" },
+        `/api/requests/${encodeURIComponent(result.request.request_id)}/select-driver`,
+        {
+          method: "POST",
+          body: JSON.stringify({ trip_id: tripId }),
+        },
       );
-      setAiRecommendations(data);
+      setResult({
+        request: data.request,
+        waiting_offers: data.waiting_offers,
+        assigned_trip: data.trip || undefined,
+      });
+      await refreshRequests();
     } catch (err) {
-      setAiRecommendationsError(
-        err instanceof Error ? err.message : "Could not generate AI recommendations.",
-      );
+      setError(err instanceof Error ? err.message : "Could not select this driver.");
     } finally {
-      setLoadingAiRecommendations(false);
+      setSelectingDriver(false);
     }
   }
 
   const routePreview =
     result?.assigned_trip?.route ||
-    result?.matching_trips[0]?.route ||
+    result?.waiting_offers[0]?.route ||
     result?.request.route ||
     EMPTY_ROUTE;
   const latestRequestId = result?.request.request_id;
@@ -455,7 +427,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           currentResult?.request.request_id === latestRequestId
             ? {
                 request: latestStatus.request,
-                matching_trips: latestStatus.matching_trips,
+                waiting_offers: latestStatus.waiting_offers,
                 assigned_trip: latestStatus.trip || undefined,
               }
             : currentResult
@@ -815,11 +787,18 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                 </p>
                 <p className="text-xs capitalize text-slate-500">
                   {request.status === "accepted"
-                    ? "Accepted · awaiting pickup"
+                    ? `Assigned to ${request.assigned_driver_id || "driver"} · awaiting pickup`
                     : request.status === "in_transit"
                       ? "Picked up · in transit"
-                      : request.status.replace("_", " ")}
+                        : request.status === "pending" && request.waiting_offers.length > 0
+                          ? `Driver offers received (${request.waiting_offers.length})`
+                        : request.status.replace("_", " ")}
                 </p>
+                {request.status === "pending" && request.waiting_offers.length > 0 && (
+                  <p className="text-xs text-slate-600">
+                    Offers from {request.waiting_offers.map((offer) => offer.driver_id).join(", ")}
+                  </p>
+                )}
                 <span className="mt-1 block text-xs font-semibold text-emerald-800">
                   View shipment map and details →
                 </span>
@@ -852,106 +831,56 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
             <p className="mt-1 text-xs text-slate-600">
               Corridor: {result.request.start} → {result.request.end}
             </p>
+            {result.request.status === "pending" && (
+              <p className="mt-1 text-xs text-slate-600">
+                {result.waiting_offers.length > 0
+                  ? `Offers received from ${result.waiting_offers.map((offer) => offer.driver_id).join(", ")}. Choose one to assign the shipment.`
+                  : "The request is available to eligible drivers. Waiting for offers."}
+              </p>
+            )}
           </div>
-          {result.request.status === "pending" && result.matching_trips.length === 0 && (
-            <p className="text-xs text-slate-600">No matching planned trip yet.</p>
-          )}
-          {result.request.status === "pending" && (
-            <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 space-y-2">
-              <div>
-                <h3 className="text-sm font-semibold text-violet-950">
-                  Experimental AI recommendations
-                </h3>
-                <p className="mt-1 text-xs text-violet-900">
-                  Optional suggestions using a synthetic demo model. They do not book or dispatch a truck.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void getAiRecommendations()}
-                disabled={loadingAiRecommendations}
-                className="rounded-lg bg-violet-800 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-60"
-              >
-                {loadingAiRecommendations
-                  ? "Generating suggestions..."
-                  : "Get AI backhaul suggestions"}
-              </button>
-              {aiRecommendationsError && (
-                <p className="text-xs text-rose-800" role="alert">
-                  {aiRecommendationsError}
-                </p>
-              )}
-              {aiRecommendations && (
-                <div className="space-y-2">
-                  <p className="text-xs text-violet-900">
-                    {aiRecommendations.disclaimer}
-                  </p>
-                  {aiRecommendations.recommendations.length > 0 ? (
-                    aiRecommendations.recommendations.map((recommendation) => (
-                      <div
-                        key={recommendation.trip_id}
-                        className="rounded-lg border border-violet-200 bg-white p-3 text-xs text-slate-700"
-                      >
-                        <p className="font-semibold text-slate-900">
-                          {recommendation.driver_id} · {recommendation.departure_date}
-                          {" · "}synthetic fit {recommendation.synthetic_match_score_pct}%
-                        </p>
-                        <p className="mt-1">
-                          Estimated route {recommendation.route_distance_km} km · detour{" "}
-                          {recommendation.detour_km} km · travel estimate{" "}
-                          {recommendation.estimated_trip_hours} hours
-                        </p>
-                        <p className="mt-1">
-                          Simulated lane demand: {recommendation.forecast_weekly_loads} loads/week ·{" "}
-                          {recommendation.available_capacity_kg} kg capacity available
-                        </p>
-                        <p className="mt-1">
-                          Illustrative extra cost: NPR{" "}
-                          {recommendation.estimated_incremental_cost_npr} · rate floor: NPR{" "}
-                          {recommendation.minimum_rate_floor_npr}
-                        </p>
-                        <p className="mt-1 text-slate-500">
-                          Planned route: {recommendation.route.join(" → ")}
-                        </p>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-slate-700">
-                      No feasible same-date trip was found by the current route and capacity checks.
-                    </p>
-                  )}
-                  <p className="text-[11px] text-slate-600">
-                    Cost assumptions are illustrative: NPR {aiRecommendations.cost_assumptions.fuel_price_npr_per_liter}/L fuel,
-                    {" "}{aiRecommendations.cost_assumptions.fuel_efficiency_km_per_liter} km/L,
-                    {" "}{aiRecommendations.cost_assumptions.maintenance_npr_per_km} NPR/km maintenance,
-                    {" "}{aiRecommendations.cost_assumptions.driver_time_npr_per_hour} NPR/hour driver time.
-                  </p>
-                </div>
-              )}
-            </div>
+          {result.request.status === "pending" && result.waiting_offers.length === 0 && (
+            <p className="text-xs text-slate-600">
+              No drivers have offered yet. The shipment remains visible to eligible drivers.
+            </p>
           )}
           <details className="rounded-lg border border-slate-200 bg-white px-3 py-2">
             <summary className="cursor-pointer text-xs font-semibold text-slate-600">
-              Route and matching details
+              {result.request.status === "pending"
+                ? "Review driver offers / route details"
+                : "Route and matching details"}
             </summary>
             <div className="mt-3 space-y-3">
-              {result.request.status === "pending" && result.matching_trips.length > 0 && (
+              {result.request.status === "pending" && result.waiting_offers.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                    Matching planned trips ({result.matching_trips.length})
+                    Driver offers ({result.waiting_offers.length})
                   </h3>
-                  {result.matching_trips.map((trip) => (
-                    <div key={trip.trip_id} className="rounded-lg border bg-slate-50 p-3 text-sm">
+                  {result.waiting_offers.map((offer) => (
+                    <div
+                      key={offer.trip_id}
+                      className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">{trip.driver_id} · {trip.departure_date}</span>
-                        <span className={trip.can_accept ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
-                          {trip.can_accept ? "Capacity available" : "Not enough capacity"}
+                        <span className="font-semibold text-slate-900">{offer.driver_id} · {offer.departure_date}</span>
+                        <span className={offer.can_select ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
+                          {offer.can_select ? "Waiting for shipper selection" : "No longer eligible"}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-slate-600">{trip.route.join(" → ")}</p>
+                      <p className="mt-1 text-xs text-slate-600">{offer.route.join(" → ")}</p>
                       <p className="mt-1 text-xs text-slate-600">
-                        {trip.request_capacity} kg available on this load&apos;s route segment
+                        {offer.request_capacity} kg available on this load&apos;s route segment
                       </p>
+                      {offer.can_select && (
+                        <button
+                          type="button"
+                          onClick={() => void selectDriver(offer.trip_id)}
+                          disabled={selectingDriver}
+                          className="mt-2 rounded-lg border border-emerald-700 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+                        >
+                          {selectingDriver ? "Assigning..." : "Select this driver"}
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

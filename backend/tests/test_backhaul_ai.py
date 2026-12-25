@@ -121,6 +121,11 @@ class BackhaulAIRecommendationTests(unittest.TestCase):
         trip = self._create_trip()
         created = self._create_request()
         request_id = created["request"]["request_id"]
+        offered = self.client.post(
+            f"/api/trips/{trip['trip_id']}/requests/{request_id}/accept",
+            headers=self.driver_headers,
+        )
+        self.assertEqual(offered.status_code, 200, offered.text)
 
         response = self.client.post(
             f"/api/requests/{request_id}/ai-recommendations",

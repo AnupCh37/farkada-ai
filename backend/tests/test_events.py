@@ -174,7 +174,11 @@ class MutationNotificationTests(unittest.TestCase):
                     "SELECT status FROM transport_requests WHERE request_id = ?",
                     (request_id,),
                 ).fetchone()[0]
-            notifications.append((set(user_ids), status))
+                offer_count = connection.execute(
+                    "SELECT COUNT(*) FROM request_driver_offers WHERE request_id = ?",
+                    (request_id,),
+                ).fetchone()[0]
+            notifications.append((set(user_ids), status, offer_count))
 
         with patch.object(event_hub, "publish", side_effect=capture_notification):
             trip = self.client.post(
@@ -190,7 +194,7 @@ class MutationNotificationTests(unittest.TestCase):
         self.assertEqual(trip.status_code, 200)
         self.assertEqual(
             notifications[-1],
-            ({self.driver_user_id, self.shipper_user_id}, "pending"),
+            ({self.driver_user_id, self.shipper_user_id}, "pending", 0),
         )
 
         second_notifications = []
@@ -201,7 +205,17 @@ class MutationNotificationTests(unittest.TestCase):
                     "SELECT status FROM transport_requests WHERE item_description = ?",
                     ("Machine parts",),
                 ).fetchone()[0]
-            second_notifications.append((set(user_ids), status))
+                offer_count = connection.execute(
+                    """
+                    SELECT COUNT(*) FROM request_driver_offers
+                    WHERE request_id = (
+                        SELECT request_id FROM transport_requests
+                        WHERE item_description = ?
+                    )
+                    """,
+                    ("Machine parts",),
+                ).fetchone()[0]
+            second_notifications.append((set(user_ids), status, offer_count))
 
         with patch.object(
             event_hub, "publish", side_effect=capture_second_notification
@@ -221,7 +235,7 @@ class MutationNotificationTests(unittest.TestCase):
         self.assertEqual(second_request.status_code, 200)
         self.assertEqual(
             second_notifications[-1],
-            ({self.driver_user_id, self.shipper_user_id}, "pending"),
+            ({self.driver_user_id, self.shipper_user_id}, "pending", 0),
         )
 
         with patch.object(event_hub, "publish", side_effect=capture_notification):
@@ -232,5 +246,17 @@ class MutationNotificationTests(unittest.TestCase):
         self.assertEqual(accepted.status_code, 200)
         self.assertEqual(
             notifications[-1],
-            ({self.driver_user_id, self.shipper_user_id}, "accepted"),
+            ({self.driver_user_id, self.shipper_user_id}, "pending", 1),
+        )
+
+        with patch.object(event_hub, "publish", side_effect=capture_notification):
+            selected = self.client.post(
+                f"/api/requests/{request_id}/select-driver",
+                headers=self.shipper_headers,
+                json={"trip_id": trip.json()["trip_id"]},
+            )
+        self.assertEqual(selected.status_code, 200, selected.text)
+        self.assertEqual(
+            notifications[-1],
+            ({self.driver_user_id, self.shipper_user_id}, "accepted", 0),
         )
