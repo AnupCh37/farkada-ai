@@ -58,7 +58,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900 sm:py-14">
+    <main data-theme="combined" className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900 sm:py-14">
       <div className="mx-auto max-w-2xl">
         <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-slate-800">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
@@ -82,17 +82,17 @@ export default function RegisterPage() {
                 setAccountType("driver");
                 setError("");
               }}
-              className={`flex items-center gap-3 rounded-xl border p-4 text-left transition ${
+              className={`theme-driver-role role-card flex items-center gap-3 rounded-xl border p-4 text-left transition ${
                 accountType === "driver"
-                  ? "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600"
-                  : "border-slate-200 hover:border-slate-300"
+                  ? "role-card-selected"
+                  : ""
               }`}
             >
-              <span className="rounded-lg bg-blue-100 p-2 text-blue-800">
+              <span className="role-icon rounded-lg p-2">
                 <Truck size={20} aria-hidden="true" />
               </span>
               <span>
-                <span className="block text-sm font-semibold">Driver</span>
+                <span className="role-title block text-sm font-semibold">Driver</span>
                 <span className="block text-xs text-slate-500">Offer transport</span>
               </span>
             </button>
@@ -103,17 +103,17 @@ export default function RegisterPage() {
                 setAccountType("shipper");
                 setError("");
               }}
-              className={`flex items-center gap-3 rounded-xl border p-4 text-left transition ${
+              className={`theme-shipper-role role-card flex items-center gap-3 rounded-xl border p-4 text-left transition ${
                 accountType === "shipper"
-                  ? "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600"
-                  : "border-slate-200 hover:border-slate-300"
+                  ? "role-card-selected"
+                  : ""
               }`}
             >
-              <span className="rounded-lg bg-emerald-100 p-2 text-emerald-800">
+              <span className="role-icon rounded-lg p-2">
                 <Sprout size={20} aria-hidden="true" />
               </span>
               <span>
-                <span className="block text-sm font-semibold">Shipper</span>
+                <span className="role-title block text-sm font-semibold">Shipper</span>
                 <span className="block text-xs text-slate-500">Ship your goods</span>
               </span>
             </button>

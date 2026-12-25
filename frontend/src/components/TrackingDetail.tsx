@@ -20,6 +20,7 @@ type TrackingStatus = "planned" | "active" | "completed" | "cancelled";
 type ShipmentStatus = "pending" | "accepted" | "in_transit" | "delivered" | "cancelled";
 type TripAction = "start" | "complete" | "cancel";
 type RequestAction = "accept" | "pickup" | "deliver";
+type LocationMode = "real" | "demo";
 
 interface TrackingUser {
   role: "driver" | "shipper";
@@ -32,9 +33,10 @@ interface TrackingTrip {
   route?: string[];
   departure_date: string;
   status: TrackingStatus;
-  booked_weight: number;
-  max_weight: number;
-  remaining_capacity: number;
+  onboard_weight?: number;
+  booked_weight?: number;
+  max_weight?: number;
+  remaining_capacity?: number;
 }
 
 interface TrackingRequest {
@@ -108,6 +110,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
   const [tripActionPending, setTripActionPending] = useState(false);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
   const [cancellingShipment, setCancellingShipment] = useState(false);
+  const [locationMode, setLocationMode] = useState<LocationMode>("demo");
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
   const [liveUpdatesStatus, setLiveUpdatesStatus] = useState<LiveUpdatesStatus>("connecting");
   const [isVisible, setIsVisible] = useState(true);
@@ -181,6 +184,28 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
     }
   }
 
+  async function updateDemoLocation(location: { lat: number; lng: number }) {
+    if (locationMode !== "demo") return;
+    setLocationMessage("Updating demo location...");
+    try {
+      await apiFetch(`/api/trips/${encodeURIComponent(id)}/location`, {
+        method: "POST",
+        body: JSON.stringify({
+          latitude: location.lat,
+          longitude: location.lng,
+        }),
+      });
+      setLocationMessage(
+        `Demo location set to ${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}.`,
+      );
+      await refresh();
+    } catch (cause) {
+      setLocationMessage(
+        cause instanceof Error ? cause.message : "Could not update the demo location.",
+      );
+    }
+  }
+
   useEffect(() => {
     try {
       const storedUser = localStorage.getItem("farkada_user");
@@ -241,6 +266,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
       kind !== "trip" ||
       user?.role !== "driver" ||
       data?.trip?.status !== "active" ||
+      locationMode !== "real" ||
       !isVisible
     ) {
       return;
@@ -293,15 +319,15 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
       stopped = true;
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [data?.trip?.status, id, isVisible, kind, user?.role]);
+  }, [data?.trip?.status, id, isVisible, kind, locationMode, user?.role]);
 
   if (authChecking) {
-    return <main className="min-h-screen bg-slate-50" aria-label="Checking sign-in" />;
+    return <main data-theme={kind === "trip" ? "driver" : "shipper"} className="min-h-screen bg-slate-50" aria-label="Checking sign-in" />;
   }
 
   if (!user) {
     return (
-      <main className="min-h-screen bg-slate-50 px-4 py-10">
+      <main data-theme={kind === "trip" ? "driver" : "shipper"} className="min-h-screen bg-slate-50 px-4 py-10">
         <section className="mx-auto max-w-xl rounded-2xl border bg-white p-6 text-center shadow-sm">
           <h1 className="text-xl font-bold text-slate-900">Sign in to view tracking</h1>
           <p className="mt-2 text-sm text-slate-600">Live trip and shipment details are only available to their owners.</p>
@@ -316,7 +342,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
   if ((kind === "trip" && user.role !== "driver") ||
     (kind === "shipment" && user.role !== "shipper")) {
     return (
-      <main className="min-h-screen bg-slate-50 px-4 py-10">
+      <main data-theme={kind === "trip" ? "driver" : "shipper"} className="min-h-screen bg-slate-50 px-4 py-10">
         <section className="mx-auto max-w-xl rounded-2xl border bg-white p-6 text-center shadow-sm">
           <h1 className="text-xl font-bold text-slate-900">This page is not available for your account</h1>
           <Link href="/sign-in" className="mt-5 inline-flex rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white">
@@ -339,9 +365,21 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
   const pendingOffers = tripRequests.filter(
     (tripRequest) => tripRequest.status === "pending",
   ).length;
+  const showShipmentAccessLegsOnly =
+    kind === "shipment" && request?.status === "pending";
+  const truckFullness =
+    trip?.onboard_weight !== undefined && trip.max_weight !== undefined && trip.max_weight > 0
+      ? Math.min(100, Math.max(0, Math.round((trip.onboard_weight / trip.max_weight) * 100)))
+      : null;
+  const truckFillColor =
+    truckFullness !== null && truckFullness >= 90
+      ? "bg-rose-600"
+      : truckFullness !== null && truckFullness >= 75
+        ? "bg-amber-500"
+        : "bg-emerald-500";
 
   return (
-    <main className="min-h-screen bg-slate-50 px-3 py-5 text-slate-900 sm:px-6 sm:py-8">
+    <main data-theme={kind === "trip" ? "driver" : "shipper"} className="min-h-screen bg-slate-50 px-3 py-5 text-slate-900 sm:px-6 sm:py-8">
       <div className="mx-auto max-w-7xl space-y-4">
         <Link href="/sign-in" className="inline-flex text-sm font-semibold text-emerald-800 hover:text-emerald-950">
           ← Back to dashboard
@@ -372,7 +410,49 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
 
         {data && (
           <>
-            <TripProgressMap points={data.route_points || []} />
+            {kind === "trip" && trip?.status === "active" && (
+              <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Driver location mode</p>
+                  {locationMode === "demo" && (
+                    <p className="mt-1 text-xs text-violet-800">
+                      Click the green route to set the demo location. Clicking elsewhere asks before deviating.
+                    </p>
+                  )}
+                </div>
+                <div className="inline-flex rounded-lg border border-slate-200 p-1" role="group" aria-label="Driver location mode">
+                  {(["real", "demo"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={locationMode === mode}
+                      onClick={() => {
+                        setLocationMode(mode);
+                        setLocationMessage(
+                          mode === "demo"
+                            ? "Demo mode is on. Click a point on the green route to move the driver."
+                            : "Real location mode is on. Waiting for browser GPS.",
+                        );
+                      }}
+                      className={`rounded-md px-3 py-1.5 text-sm font-semibold capitalize ${
+                        locationMode === mode
+                          ? "bg-slate-900 text-white"
+                          : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <TripProgressMap
+              points={data.route_points || []}
+              showAccessLegsOnly={showShipmentAccessLegsOnly}
+              demoMode={kind === "trip" && trip?.status === "active" && locationMode === "demo"}
+              onDemoLocationSelect={updateDemoLocation}
+            />
 
             {kind === "shipment" && request && (
               <section
@@ -424,10 +504,36 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                         : "Live location sharing is off."}
                     </p>
                   </div>
-                  <p className="text-xs font-semibold text-slate-600">
-                    {trip.booked_weight} / {trip.max_weight} kg · {trip.remaining_capacity} kg available
-                    {" · "}Live updates {liveUpdatesStatus}
-                  </p>
+                  <div className="w-full text-xs font-semibold text-slate-600 sm:w-56">
+                    {trip.onboard_weight !== undefined &&
+                      trip.booked_weight !== undefined &&
+                      trip.max_weight !== undefined &&
+                      trip.remaining_capacity !== undefined && (
+                        <>
+                          <p className="text-right">
+                            On truck: {trip.onboard_weight} / {trip.max_weight} kg
+                          </p>
+                          <div
+                            className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"
+                            role="progressbar"
+                            aria-label="Truck weight capacity used"
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={truckFullness ?? 0}
+                            aria-valuetext={`${trip.onboard_weight} of ${trip.max_weight} kg on truck`}
+                          >
+                            <div
+                              className={`h-full rounded-full transition-[width] duration-300 ${truckFillColor}`}
+                              style={{ width: `${truckFullness ?? 0}%` }}
+                            />
+                          </div>
+                          <p className="mt-1 text-right">
+                            Reserved peak: {trip.booked_weight} kg · {trip.remaining_capacity} kg available
+                          </p>
+                        </>
+                      )}
+                    <p className="mt-1 text-right">Live updates {liveUpdatesStatus}</p>
+                  </div>
                 </section>
 
                 <details className="rounded-xl border border-slate-200 bg-white">

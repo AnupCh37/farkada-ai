@@ -172,6 +172,36 @@ class TripTrackingTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(location_count, 0)
 
+    def test_pending_shipment_tracking_has_no_intermediate_hub_points(self):
+        request = self._create_request(
+            self.shipper_headers,
+            "Malekhu",
+            "Kalimati",
+            "Pending shipment",
+            start_location={
+                "lat": 27.812,
+                "lng": 84.83,
+                "label": "Pickup",
+            },
+            end_location={
+                "lat": 27.699,
+                "lng": 85.3,
+                "label": "Drop-off",
+            },
+        )
+        self.assertGreater(len(request["route"]), 2)
+
+        tracking = self.client.get(
+            f"/api/requests/{request['request_id']}/tracking",
+            headers=self.shipper_headers,
+        )
+        self.assertEqual(tracking.status_code, 200, tracking.text)
+        route_points = tracking.json()["route_points"]
+        self.assertEqual(
+            [point["type"] for point in route_points],
+            ["pickup", "start", "end", "dropoff"],
+        )
+
     def test_active_trip_acceptance_reroutes_and_hides_other_shipper_identity(self):
         trip = self._create_trip()
         initial_request = self._create_request(

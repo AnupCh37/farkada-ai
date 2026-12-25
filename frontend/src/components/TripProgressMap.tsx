@@ -15,6 +15,9 @@ export interface TrackingPoint {
 interface TripProgressMapProps {
   points: TrackingPoint[];
   className?: string;
+  showAccessLegsOnly?: boolean;
+  demoMode?: boolean;
+  onDemoLocationSelect?: (location: { lat: number; lng: number }) => void;
 }
 
 interface OsrmRouteResponse {
@@ -27,12 +30,13 @@ interface OsrmRouteResponse {
   }>;
 }
 
-function markerIcon(type: string) {
+function markerIcon(type: string, showAccessLegsOnly: boolean) {
   const marker = type === "driver" ? "D" : type === "pickup" ? "P" : type === "dropoff" ? "O" : "H";
   const color =
     type === "driver" ? "#7c3aed" :
     type === "pickup" ? "#dc2626" :
     type === "dropoff" ? "#2563eb" :
+    showAccessLegsOnly && (type === "start" || type === "end") ? "#f59e0b" :
     "#059669";
   return L.divIcon({
     className: "",
@@ -45,12 +49,22 @@ function markerIcon(type: string) {
 export default function TripProgressMap({
   points,
   className = "h-[70vh] min-h-[480px]",
+  showAccessLegsOnly = false,
+  demoMode = false,
+  onDemoLocationSelect,
 }: TripProgressMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layersRef = useRef<L.LayerGroup | null>(null);
   const hasInitialViewRef = useRef(false);
+  const demoModeRef = useRef(demoMode);
+  const onDemoLocationSelectRef = useRef(onDemoLocationSelect);
   const [routeError, setRouteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    demoModeRef.current = demoMode;
+    onDemoLocationSelectRef.current = onDemoLocationSelect;
+  }, [demoMode, onDemoLocationSelect]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -58,6 +72,15 @@ export default function TripProgressMap({
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors · Routing via OSRM",
     }).addTo(map);
+    map.on("click", (event) => {
+      if (!demoModeRef.current) return;
+      if (window.confirm("That point is outside the green route. Move the demo driver there anyway?")) {
+        onDemoLocationSelectRef.current?.({
+          lat: event.latlng.lat,
+          lng: event.latlng.lng,
+        });
+      }
+    });
     mapRef.current = map;
     layersRef.current = L.layerGroup().addTo(map);
     return () => {
@@ -81,17 +104,29 @@ export default function TripProgressMap({
       const bounds: [number, number][] = [];
       points.forEach((point) => {
         const marker = L.marker([point.lat, point.lng], {
-          icon: markerIcon(point.type),
+          icon: markerIcon(point.type, showAccessLegsOnly),
           zIndexOffset: point.type === "driver" ? 1000 : 0,
         }).addTo(activeLayers);
         const tooltip = document.createElement("span");
         tooltip.textContent = point.label;
         marker.bindTooltip(tooltip);
+        if (demoMode && !showAccessLegsOnly) {
+          marker.on("click", (event) => {
+            L.DomEvent.stopPropagation(event.originalEvent);
+            onDemoLocationSelectRef.current?.({
+              lat: point.lat,
+              lng: point.lng,
+            });
+          });
+        }
         bounds.push([point.lat, point.lng]);
       });
 
-      if (points.length > 1) {
-        const coordinates = points.map((point) => `${point.lng},${point.lat}`).join(";");
+      async function drawDrivingRoute(routePoints: TrackingPoint[], color: string) {
+        if (routePoints.length < 2) return;
+        const coordinates = routePoints
+          .map((point) => `${point.lng},${point.lat}`)
+          .join(";");
         try {
           const response = await fetch(
             `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`,
@@ -106,7 +141,21 @@ export default function TripProgressMap({
           }
           if (cancelled) return;
           const path = geometry.map(([lng, lat]) => [lat, lng] as [number, number]);
-          L.polyline(path, { color: "#059669", weight: 5, opacity: 0.9 }).addTo(activeLayers);
+          const routeLine = L.polyline(path, {
+            color,
+            weight: demoMode && !showAccessLegsOnly ? 10 : 5,
+            opacity: 0.9,
+            bubblingMouseEvents: false,
+          }).addTo(activeLayers);
+          if (demoMode && !showAccessLegsOnly && color === "#059669") {
+            routeLine.on("click", (event) => {
+              L.DomEvent.stopPropagation(event.originalEvent);
+              onDemoLocationSelectRef.current?.({
+                lat: event.latlng.lat,
+                lng: event.latlng.lng,
+              });
+            });
+          }
           bounds.push(...path);
         } catch (error) {
           if (!cancelled) {
@@ -115,6 +164,21 @@ export default function TripProgressMap({
             );
           }
         }
+      }
+
+      if (showAccessLegsOnly) {
+        const pickup = points.find((point) => point.type === "pickup");
+        const pickupHub = points.find((point) => point.type === "start");
+        const dropoffHub = points.find((point) => point.type === "end");
+        const dropoff = points.find((point) => point.type === "dropoff");
+        if (pickup && pickupHub) {
+          await drawDrivingRoute([pickup, pickupHub], "#dc2626");
+        }
+        if (dropoffHub && dropoff) {
+          await drawDrivingRoute([dropoffHub, dropoff], "#dc2626");
+        }
+      } else {
+        await drawDrivingRoute(points, "#059669");
       }
 
       if (!cancelled && bounds.length > 1 && !hasInitialViewRef.current) {
@@ -130,7 +194,7 @@ export default function TripProgressMap({
     return () => {
       cancelled = true;
     };
-  }, [points]);
+  }, [demoMode, points, showAccessLegsOnly]);
 
   return (
     <div className="space-y-2">

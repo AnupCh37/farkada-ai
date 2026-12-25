@@ -13,15 +13,16 @@ def request_matches_trip(request: dict, trip: dict) -> bool:
 
 
 def get_trip_capacity(trip: dict, requests: list[dict]) -> dict:
+    onboard_weight = trip["starting_weight"] + sum(
+        request["weight"]
+        for request in requests
+        if request["trip_id"] == trip["trip_id"]
+        and request["status"] == "in_transit"
+    )
     stop_order = trip.get("stop_order", [])
     if stop_order:
         requests_by_id = {request["request_id"]: request for request in requests}
-        current_load = trip["starting_weight"] + sum(
-            request["weight"]
-            for request in requests
-            if request["trip_id"] == trip["trip_id"]
-            and request["status"] == "in_transit"
-        )
+        current_load = onboard_weight
         booked_weight = current_load
         for stop in stop_order:
             request = requests_by_id.get(stop["request_id"])
@@ -37,6 +38,7 @@ def get_trip_capacity(trip: dict, requests: list[dict]) -> dict:
             booked_weight = max(booked_weight, current_load)
         return {
             **trip,
+            "onboard_weight": onboard_weight,
             "booked_weight": booked_weight,
             "remaining_capacity": max(0, trip["max_weight"] - booked_weight),
         }
@@ -58,6 +60,7 @@ def get_trip_capacity(trip: dict, requests: list[dict]) -> dict:
     booked_weight = max(segment_weights, default=trip["starting_weight"])
     return {
         **trip,
+        "onboard_weight": onboard_weight,
         "booked_weight": booked_weight,
         "remaining_capacity": max(0, trip["max_weight"] - booked_weight),
     }

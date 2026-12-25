@@ -497,15 +497,16 @@ def _static_request_route_points(request: dict) -> list[dict]:
         "lat": start_hub[0],
         "lng": start_hub[1],
     })
-    for index, node in enumerate(request["route"][1:-1], start=1):
-        latitude, longitude = ROAD_NODE_COORDINATES[node]
-        points.append({
-            "key": f"shipment-route-{index}",
-            "type": "route",
-            "label": node,
-            "lat": latitude,
-            "lng": longitude,
-        })
+    if request["status"] != "pending":
+        for index, node in enumerate(request["route"][1:-1], start=1):
+            latitude, longitude = ROAD_NODE_COORDINATES[node]
+            points.append({
+                "key": f"shipment-route-{index}",
+                "type": "route",
+                "label": node,
+                "lat": latitude,
+                "lng": longitude,
+            })
     points.append({
         "key": "shipment-end-hub",
         "type": "end",

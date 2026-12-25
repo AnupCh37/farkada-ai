@@ -379,7 +379,7 @@ export default function CorridorMap({
     <div className="space-y-2">
       <div
         ref={mapContainerRef}
-        className={`w-full h-80 rounded-xl border border-slate-200 overflow-hidden z-0 ${
+        className={`w-full h-96 rounded-xl border border-slate-200 overflow-hidden z-0 ${
           selectionMode === "pickup" || selectionMode === "dropoff"
             ? "cursor-crosshair"
             : ""

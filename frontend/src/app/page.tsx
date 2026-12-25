@@ -1,9 +1,69 @@
+"use client";
+
+import { startTransition, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Sprout, Truck } from "lucide-react";
+import DriverPanel from "@/components/DriverPanel";
+import ShipperPanel from "@/components/ShipperPanel";
+import type { AuthUser } from "@/components/LoginPanel";
 
 export default function Home() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    const savedUser = localStorage.getItem("farkada_user");
+    const savedToken = localStorage.getItem("farkada_token");
+    if (savedUser && savedToken) {
+      const parsedUser: AuthUser = JSON.parse(savedUser);
+      if (parsedUser.role !== "shipper" && parsedUser.role !== "driver") {
+        localStorage.removeItem("farkada_token");
+        localStorage.removeItem("farkada_user");
+      } else {
+        startTransition(() => setUser(parsedUser));
+      }
+    }
+    startTransition(() => setChecking(false));
+  }, []);
+
+  function handleLogout() {
+    localStorage.removeItem("farkada_token");
+    localStorage.removeItem("farkada_user");
+    setUser(null);
+  }
+
+  if (checking) return null;
+
+  if (user) {
+    return (
+      <main data-theme={user.role} className="min-h-screen space-y-6 bg-slate-100 px-4 py-8">
+        <div className="mx-auto flex max-w-2xl items-center justify-between rounded-xl border bg-white px-5 py-3 shadow-sm">
+          <div>
+            <p className="text-sm font-bold text-slate-900">{user.name}</p>
+            <p className="text-xs capitalize text-slate-500">
+              {user.role} Account{" "}
+              {user.driver_id || user.shipper_id
+                ? `• ${user.driver_id || user.shipper_id}`
+                : ""}
+            </p>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200"
+          >
+            Log Out
+          </button>
+        </div>
+
+        {user.role === "shipper"
+          ? <ShipperPanel shipperName={user.name} shipperId={user.shipper_id ?? ""} />
+          : <DriverPanel preferredDriverId={user.driver_id ?? null} />}
+      </main>
+    );
+  }
+
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
+    <main data-theme="combined" className="min-h-screen bg-slate-50 text-slate-900">
       <header className="mx-auto flex max-w-7xl items-center justify-between px-6 py-6 lg:px-8">
         <Link href="/" className="flex items-center gap-3" aria-label="Farkada AI home">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white">
@@ -70,18 +130,18 @@ export default function Home() {
               <span className="h-3 w-3 rounded-full bg-emerald-600 ring-4 ring-emerald-100" />
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl bg-slate-50 p-4">
-                <span className="mb-3 inline-flex rounded-lg bg-blue-100 p-2 text-blue-800">
+              <div className="theme-driver-role role-card rounded-2xl p-4">
+                <span className="role-icon mb-3 inline-flex rounded-lg p-2">
                   <Truck size={19} aria-hidden="true" />
                 </span>
-                <p className="font-semibold text-slate-900">For drivers</p>
+                <p className="role-title font-semibold">For drivers</p>
                 <p className="mt-1 text-sm leading-5 text-slate-600">Put spare capacity to work.</p>
               </div>
-              <div className="rounded-2xl bg-slate-50 p-4">
-                <span className="mb-3 inline-flex rounded-lg bg-emerald-100 p-2 text-emerald-800">
+              <div className="theme-shipper-role role-card rounded-2xl p-4">
+                <span className="role-icon mb-3 inline-flex rounded-lg p-2">
                   <Sprout size={19} aria-hidden="true" />
                 </span>
-                <p className="font-semibold text-slate-900">For Shippers</p>
+                <p className="role-title font-semibold">For Shippers</p>
                 <p className="mt-1 text-sm leading-5 text-slate-600">Find a ride for your goods.</p>
               </div>
             </div>

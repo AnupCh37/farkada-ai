@@ -79,7 +79,49 @@ class RouteContainsSegmentTests(unittest.TestCase):
 
         capacity = get_trip_capacity(trip, requests)
 
+        self.assertEqual(capacity["onboard_weight"], 500)
         self.assertEqual(capacity["booked_weight"], 900)
         self.assertEqual(capacity["remaining_capacity"], 100)
         self.assertEqual(get_request_capacity(trip, candidate, requests), 500)
         self.assertEqual(get_request_capacity(trip, overlapping_candidate, requests), 100)
+
+    def test_onboard_weight_changes_at_pickup_and_delivery_not_acceptance(self):
+        trip = {
+            "trip_id": "TRIP-1",
+            "route": ["Malekhu", "Dhading", "Naubise"],
+            "stop_order": [
+                {"request_id": "REQ-1", "action": "pickup"},
+                {"request_id": "REQ-1", "action": "dropoff"},
+            ],
+            "departure_date": "2026-12-25",
+            "starting_weight": 500,
+            "max_weight": 1000,
+        }
+        request = {
+            "request_id": "REQ-1",
+            "trip_id": "TRIP-1",
+            "status": "accepted",
+            "start": "Malekhu",
+            "end": "Naubise",
+            "departure_date": "2026-12-25",
+            "weight": 400,
+        }
+
+        accepted_capacity = get_trip_capacity(trip, [request])
+        self.assertEqual(accepted_capacity["onboard_weight"], 500)
+        self.assertEqual(accepted_capacity["booked_weight"], 900)
+        self.assertEqual(accepted_capacity["remaining_capacity"], 100)
+
+        picked_up_capacity = get_trip_capacity(
+            trip,
+            [{**request, "status": "in_transit"}],
+        )
+        self.assertEqual(picked_up_capacity["onboard_weight"], 900)
+        self.assertEqual(picked_up_capacity["booked_weight"], 900)
+
+        delivered_capacity = get_trip_capacity(
+            trip,
+            [{**request, "status": "delivered"}],
+        )
+        self.assertEqual(delivered_capacity["onboard_weight"], 500)
+        self.assertEqual(delivered_capacity["booked_weight"], 500)

@@ -24,6 +24,7 @@ interface Trip {
   end: string;
   route: string[];
   departure_date: string;
+  onboard_weight: number;
   booked_weight: number;
   max_weight: number;
   remaining_capacity: number;
@@ -149,7 +150,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   }
 
   return (
-    <div className="max-w-2xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
+    <div data-theme="driver" className="max-w-2xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Driver Backhaul Dashboard</h2>
         <p className="mt-1 text-sm text-slate-600">
@@ -247,26 +248,51 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
           ))}
         </div>
         <div role="tabpanel" className="space-y-2">
-          {visibleTrips.length > 0 ? visibleTrips.map((trip) => (
-            <Link
-              key={trip.trip_id}
-              href={`/trips/${encodeURIComponent(trip.trip_id)}`}
-              className="block w-full rounded-xl border border-slate-200 p-3 text-left transition hover:border-emerald-500 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
-            >
-              <span className="flex items-center justify-between gap-3">
-                <span className="font-semibold text-sm text-slate-900">
-                  {trip.departure_date} · {trip.start} to {trip.end}
+          {visibleTrips.length > 0 ? visibleTrips.map((trip) => {
+            const fullness = trip.max_weight > 0
+              ? Math.min(100, Math.max(0, Math.round((trip.onboard_weight / trip.max_weight) * 100)))
+              : 0;
+            const barColor = fullness >= 90
+              ? "bg-rose-600"
+              : fullness >= 75
+                ? "bg-amber-500"
+                : "bg-emerald-500";
+
+            return (
+              <Link
+                key={trip.trip_id}
+                href={`/trips/${encodeURIComponent(trip.trip_id)}`}
+                className="block w-full rounded-xl border border-slate-200 p-3 text-left transition hover:border-emerald-500 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
+              >
+                <span className="flex items-center justify-between gap-3">
+                  <span className="font-semibold text-sm text-slate-900">
+                    {trip.departure_date} · {trip.start} to {trip.end}
+                  </span>
+                  <span className="text-xs font-semibold capitalize text-slate-600">{trip.status}</span>
                 </span>
-                <span className="text-xs font-semibold capitalize text-slate-600">{trip.status}</span>
-              </span>
-              <span className="mt-1 block text-xs text-slate-500">
-                Capacity: {trip.booked_weight} / {trip.max_weight} kg
-              </span>
-              <span className="mt-2 block text-xs font-semibold text-emerald-800">
-                View trip map and details →
-              </span>
-            </Link>
-          )) : (
+                <span className="mt-1 block text-xs text-slate-500">
+                  On truck: {trip.onboard_weight} kg · Reserved peak: {trip.booked_weight} / {trip.max_weight} kg
+                </span>
+                <span
+                  className="mt-2 block h-2 overflow-hidden rounded-full bg-slate-200"
+                  role="progressbar"
+                  aria-label="Truck weight capacity used"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={fullness}
+                  aria-valuetext={`${trip.onboard_weight} of ${trip.max_weight} kg on truck`}
+                >
+                  <span
+                    className={`block h-full rounded-full transition-[width] duration-300 ${barColor}`}
+                    style={{ width: `${fullness}%` }}
+                  />
+                </span>
+                <span className="mt-2 block text-xs font-semibold text-emerald-800">
+                  View trip map and details →
+                </span>
+              </Link>
+            );
+          }) : (
             <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">
               {tripTab === "current"
                 ? "No current or planned trips."

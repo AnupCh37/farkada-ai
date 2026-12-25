@@ -19,7 +19,7 @@ import {
 const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-80 rounded-xl bg-slate-100 flex items-center justify-center text-sm text-slate-500">
+    <div className="w-full h-96 rounded-xl bg-slate-100 flex items-center justify-center text-sm text-slate-500">
       Loading map...
     </div>
   ),
@@ -433,15 +433,12 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
   const visibleRequests = requestsByTab[shipmentTab];
 
   return (
-    <div className="max-w-xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
+    <div data-theme="shipper" className="max-w-2xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
       <div>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-bold text-slate-900">Request Backhaul Transport</h2>
         </div>
         <p className="text-xs text-slate-500">Shipper ID: {shipperId}</p>
-        <p className="mt-1 text-sm text-slate-600">
-          Post your load for a planned trip. Drivers can accept requests that fit their route and remaining capacity.
-        </p>
         <p className="mt-1 text-xs text-slate-500" role="status" aria-live="polite">
           {liveUpdatesStatus === "connected"
             ? "Live updates connected."
@@ -471,12 +468,9 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           onCorridorSelect={handleCorridorSelect}
         />
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-600" />Pickup/drop-off access routes</span>
-          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-orange-500" />Road snap offsets</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-600" />Pickup/drop-off routes</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-orange-500" />Off-road pins</span>
         </div>
-        <p className="text-xs text-slate-500">
-          Road-connected hubs are selected by driving distance. Orange dashed lines show map pins that sit away from a routable road.
-        </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {(["pickup", "dropoff"] as const).map((endpoint) => {
             const isPickup = endpoint === "pickup";
