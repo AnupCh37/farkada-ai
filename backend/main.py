@@ -24,9 +24,11 @@ from app.events import event_hub
 from app.graph import (
     ROAD_GRAPH,
     ROAD_NODE_COORDINATES,
+    nearest_road_node,
     shortest_path,
 )
 from app.matcher import find_best_driver
+from app.route_planner import plan_trip_route
 
 app = FastAPI(title="Farkada AI API")
 
@@ -92,6 +94,12 @@ class MapLocation(BaseModel):
     label: str = Field(min_length=1, max_length=200)
 
 
+class TripLocationUpdate(BaseModel):
+    latitude: float = Field(ge=26.3, le=30.5)
+    longitude: float = Field(ge=80.0, le=88.3)
+    accuracy_meters: Optional[float] = Field(default=None, ge=0, le=50000)
+
+
 class TransportRequestCreate(BaseModel):
     shipper_name: str = Field(default="Shipper", min_length=1, max_length=120)
     start: Optional[str] = None
@@ -113,7 +121,7 @@ class TransportRequestCreate(BaseModel):
 
 TRIP_SELECT = """
 SELECT t.trip_id, t.driver_user_id, u.driver_id, t.start, t.end,
-    t.route_json, t.departure_date, t.starting_weight, t.max_weight,
+    t.route_json, t.stop_order_json, t.departure_date, t.starting_weight, t.max_weight,
     t.status, t.created_at, t.updated_at
 FROM trips t
 JOIN users u ON u.id = t.driver_user_id
@@ -151,6 +159,7 @@ def _trip_from_row(row: sqlite3.Row) -> dict:
         "start": row["start"],
         "end": row["end"],
         "route": json.loads(row["route_json"]),
+        "stop_order": json.loads(row["stop_order_json"]),
         "departure_date": row["departure_date"],
         "starting_weight": row["starting_weight"],
         "max_weight": row["max_weight"],
@@ -239,12 +248,288 @@ def _get_trip_capacity(connection: sqlite3.Connection, trip: dict) -> dict:
     )
 
 
+def _latest_trip_location(
+    connection: sqlite3.Connection, trip_id: str
+) -> Optional[dict]:
+    row = connection.execute(
+        """
+        SELECT latitude, longitude, accuracy_meters, updated_at
+        FROM trip_live_locations WHERE trip_id = ?
+        """,
+        (trip_id,),
+    ).fetchone()
+    if not row:
+        return None
+    return {
+        "lat": row["latitude"],
+        "lng": row["longitude"],
+        "accuracy_meters": row["accuracy_meters"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _route_start_node(connection: sqlite3.Connection, trip: dict) -> str:
+    if trip["status"] == "active":
+        location = _latest_trip_location(connection, trip["trip_id"])
+        if location:
+            return nearest_road_node(location["lat"], location["lng"])
+    return trip["start"]
+
+
+def _request_capacity_for_plan(
+    trip: dict,
+    requests: list[dict],
+    candidate: dict,
+    stop_order: list[dict[str, str]],
+) -> float:
+    requests_by_id = {request["request_id"]: request for request in requests}
+    requests_by_id[candidate["request_id"]] = candidate
+    current_load = trip["starting_weight"] + sum(
+        request["weight"]
+        for request in requests
+        if request["trip_id"] == trip["trip_id"]
+        and request["status"] == "in_transit"
+    )
+    candidate_onboard = False
+    available = float("inf")
+    for stop in stop_order:
+        request = requests_by_id.get(stop["request_id"])
+        if not request:
+            continue
+        if stop["request_id"] == candidate["request_id"]:
+            if stop["action"] == "pickup":
+                candidate_onboard = True
+            else:
+                candidate_onboard = False
+        elif stop["action"] == "pickup" and request["status"] == "accepted":
+            current_load += request["weight"]
+        elif stop["action"] == "dropoff" and request["status"] in (
+            "accepted",
+            "in_transit",
+        ):
+            current_load -= request["weight"]
+        if candidate_onboard:
+            available = min(available, trip["max_weight"] - current_load)
+    return max(0, available if available != float("inf") else 0)
+
+
+def _request_matches_published_trip(request: dict, trip: dict) -> bool:
+    _, published_route = shortest_path(
+        trip["start"],
+        trip["end"],
+        blocked_edge=BLOCKED_EDGE,
+    )
+    return bool(
+        published_route
+        and request_matches_trip(request, {**trip, "route": published_route})
+    )
+
+
+def _plan_request_for_trip(
+    connection: sqlite3.Connection,
+    trip: dict,
+    assigned_requests: list[dict],
+    candidate: dict,
+) -> Optional[dict]:
+    if trip["status"] == "planned" and not _request_matches_published_trip(
+        candidate, trip
+    ):
+        return None
+    route_plan = plan_trip_route(
+        _route_start_node(connection, trip),
+        trip["end"],
+        trip.get("stop_order", []),
+        assigned_requests,
+        candidate,
+        blocked_edge=BLOCKED_EDGE,
+    )
+    if route_plan is None:
+        return None
+    route, stop_order = route_plan
+    request_capacity = _request_capacity_for_plan(
+        trip,
+        assigned_requests,
+        candidate,
+        stop_order,
+    )
+    return {
+        "route": route,
+        "stop_order": stop_order,
+        "request_capacity": request_capacity,
+        "can_accept": request_capacity >= candidate["weight"],
+    }
+
+
+def _trip_subscriber_ids(
+    connection: sqlite3.Connection, trip: dict
+) -> set[int]:
+    shipper_ids = {
+        row[0]
+        for row in connection.execute(
+            """
+            SELECT DISTINCT shipper_user_id
+            FROM transport_requests
+            WHERE trip_id = ? AND status != 'cancelled'
+            """,
+            (trip["trip_id"],),
+        ).fetchall()
+    }
+    shipper_ids.add(trip["driver_user_id"])
+    return shipper_ids
+
+
+def _tracking_route_points(
+    trip: dict,
+    requests: list[dict],
+    current_location: Optional[dict],
+    visible_request_id: Optional[str] = None,
+) -> list[dict]:
+    request_by_id = {request["request_id"]: request for request in requests}
+    points = []
+    if trip["status"] == "active" and current_location:
+        points.append({
+            "key": "driver-current",
+            "type": "driver",
+            "label": "Driver location",
+            "lat": current_location["lat"],
+            "lng": current_location["lng"],
+        })
+    else:
+        start_lat, start_lng = ROAD_NODE_COORDINATES[trip["start"]]
+        points.append({
+            "key": "trip-start",
+            "type": "start",
+            "label": trip["start"],
+            "lat": start_lat,
+            "lng": start_lng,
+        })
+
+    stop_order = trip.get("stop_order", [])
+    if not stop_order:
+        route_plan = plan_trip_route(
+            trip["start"],
+            trip["end"],
+            [],
+            requests,
+            blocked_edge=BLOCKED_EDGE,
+        )
+        if route_plan:
+            stop_order = route_plan[1]
+
+    for index, stop in enumerate(stop_order):
+        request = request_by_id.get(stop["request_id"])
+        if not request:
+            continue
+        is_historical = trip["status"] in ("completed", "cancelled")
+        if not is_historical:
+            if request["status"] == "delivered":
+                continue
+            if stop["action"] == "pickup" and request["status"] != "accepted":
+                continue
+            if stop["action"] == "dropoff" and request["status"] not in (
+                "accepted",
+                "in_transit",
+            ):
+                continue
+
+        is_pickup = stop["action"] == "pickup"
+        location = request["start_location"] if is_pickup else request["end_location"]
+        node = request["start"] if is_pickup else request["end"]
+        is_visible_request = (
+            visible_request_id is None or request["request_id"] == visible_request_id
+        )
+        if not is_visible_request:
+            location = None
+        if location:
+            latitude, longitude = location["lat"], location["lng"]
+            place_label = location["label"]
+        else:
+            latitude, longitude = ROAD_NODE_COORDINATES[node]
+            place_label = node
+        if not is_visible_request:
+            place_label = "Route stop"
+        points.append({
+            "key": (
+                f"{stop['request_id']}-{stop['action']}-{index}"
+                if is_visible_request
+                else f"route-stop-{index}"
+            ),
+            "type": stop["action"],
+            "label": f"{'Pickup' if is_pickup else 'Drop-off'} · {place_label}",
+            "lat": latitude,
+            "lng": longitude,
+            "request_id": (
+                request["request_id"]
+                if is_visible_request
+                else None
+            ),
+        })
+
+    end_lat, end_lng = ROAD_NODE_COORDINATES[trip["end"]]
+    points.append({
+        "key": "trip-end",
+        "type": "end",
+        "label": trip["end"],
+        "lat": end_lat,
+        "lng": end_lng,
+    })
+    return points
+
+
+def _static_request_route_points(request: dict) -> list[dict]:
+    points = []
+    start_hub = ROAD_NODE_COORDINATES[request["start"]]
+    end_hub = ROAD_NODE_COORDINATES[request["end"]]
+    start_location = request["start_location"]
+    end_location = request["end_location"]
+    if start_location:
+        points.append({
+            "key": "shipment-pickup",
+            "type": "pickup",
+            "label": start_location["label"],
+            "lat": start_location["lat"],
+            "lng": start_location["lng"],
+        })
+    points.append({
+        "key": "shipment-start-hub",
+        "type": "start",
+        "label": request["start"],
+        "lat": start_hub[0],
+        "lng": start_hub[1],
+    })
+    for index, node in enumerate(request["route"][1:-1], start=1):
+        latitude, longitude = ROAD_NODE_COORDINATES[node]
+        points.append({
+            "key": f"shipment-route-{index}",
+            "type": "route",
+            "label": node,
+            "lat": latitude,
+            "lng": longitude,
+        })
+    points.append({
+        "key": "shipment-end-hub",
+        "type": "end",
+        "label": request["end"],
+        "lat": end_hub[0],
+        "lng": end_hub[1],
+    })
+    if end_location:
+        points.append({
+            "key": "shipment-dropoff",
+            "type": "dropoff",
+            "label": end_location["label"],
+            "lat": end_location["lat"],
+            "lng": end_location["lng"],
+        })
+    return points
+
+
 def _matching_trips(connection: sqlite3.Connection, request: dict) -> list[dict]:
     rows = connection.execute(
         TRIP_SELECT
         + """
         WHERE t.departure_date = ?
-          AND t.status = 'planned'
+          AND t.status IN ('planned', 'active')
         ORDER BY t.created_at
         """,
         (request["departure_date"],),
@@ -254,12 +539,25 @@ def _matching_trips(connection: sqlite3.Connection, request: dict) -> list[dict]
         trip = _trip_from_row(row)
         requests = _get_trip_requests(connection, trip["trip_id"])
         capacity = get_request_capacity(trip, request, requests)
-        if request_matches_trip(request, trip):
-            matches.append({
-                **_public_trip(get_trip_capacity(trip, requests)),
-                "request_capacity": capacity,
-                "can_accept": capacity >= request["weight"],
-            })
+        if trip["status"] == "planned":
+            if not _request_matches_published_trip(request, trip):
+                continue
+            plan = _plan_request_for_trip(connection, trip, requests, request)
+            if not plan:
+                continue
+            request_capacity = min(capacity, plan["request_capacity"])
+            can_accept = request_capacity >= request["weight"]
+        else:
+            plan = _plan_request_for_trip(connection, trip, requests, request)
+            if not plan:
+                continue
+            request_capacity = plan["request_capacity"]
+            can_accept = plan["can_accept"]
+        matches.append({
+            **_public_trip(get_trip_capacity(trip, requests)),
+            "request_capacity": request_capacity,
+            "can_accept": can_accept,
+        })
     matches.sort(key=lambda trip: (not trip["can_accept"], -trip["request_capacity"]))
     return matches
 
@@ -271,15 +569,17 @@ def _matching_driver_user_ids(
         TRIP_SELECT
         + """
         WHERE t.departure_date = ?
-          AND t.status = 'planned'
+          AND t.status IN ('planned', 'active')
         """,
         (request["departure_date"],),
     ).fetchall()
-    return [
-        trip["driver_user_id"]
-        for trip in (_trip_from_row(row) for row in rows)
-        if request_matches_trip(request, trip)
-    ]
+    drivers = []
+    for trip in (_trip_from_row(row) for row in rows):
+        assigned_requests = _get_trip_requests(connection, trip["trip_id"])
+        plan = _plan_request_for_trip(connection, trip, assigned_requests, request)
+        if plan and plan["can_accept"]:
+            drivers.append(trip["driver_user_id"])
+    return drivers
 
 
 def _pending_shipper_ids_for_trip(
@@ -296,7 +596,15 @@ def _pending_shipper_ids_for_trip(
     return [
         request["shipper_user_id"]
         for request in (_request_from_row(row) for row in rows)
-        if request_matches_trip(request, trip)
+        if (
+            (plan := _plan_request_for_trip(
+            connection,
+            trip,
+            _get_trip_requests(connection, trip["trip_id"]),
+            request,
+            ))
+            and plan["can_accept"]
+        )
     ]
 
 
@@ -452,6 +760,73 @@ def get_trips(current_user: dict = Depends(get_current_user)):
         ]
 
 
+@app.get("/api/trips/{trip_id}/tracking")
+def get_trip_tracking(
+    trip_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    driver = _require_account(current_user, "driver")
+    initialize_database()
+    with database_connection() as connection:
+        trip = _get_trip(connection, trip_id)
+        if not trip or trip["driver_user_id"] != driver["id"]:
+            raise HTTPException(status_code=404, detail="Trip not found.")
+        requests = _get_trip_requests(connection, trip_id)
+        location = (
+            _latest_trip_location(connection, trip_id)
+            if trip["status"] == "active"
+            else None
+        )
+        return {
+            "trip": _get_trip_capacity(connection, trip),
+            "requests": [_public_request(request) for request in requests],
+            "current_location": location,
+            "route_points": _tracking_route_points(trip, requests, location),
+        }
+
+
+@app.post("/api/trips/{trip_id}/location")
+def update_trip_location(
+    trip_id: str,
+    location_update: TripLocationUpdate,
+    current_user: dict = Depends(get_current_user),
+):
+    driver = _require_account(current_user, "driver")
+    initialize_database()
+    with database_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        trip = _get_trip(connection, trip_id)
+        if not trip or trip["driver_user_id"] != driver["id"]:
+            raise HTTPException(status_code=404, detail="Trip not found.")
+        if trip["status"] != "active":
+            raise HTTPException(
+                status_code=409,
+                detail="Location can only be shared while the trip is active.",
+            )
+        connection.execute(
+            """
+            INSERT INTO trip_live_locations (
+                trip_id, latitude, longitude, accuracy_meters, updated_at
+            ) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(trip_id) DO UPDATE SET
+                latitude = excluded.latitude,
+                longitude = excluded.longitude,
+                accuracy_meters = excluded.accuracy_meters,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (
+                trip_id,
+                location_update.latitude,
+                location_update.longitude,
+                location_update.accuracy_meters,
+            ),
+        )
+        location = _latest_trip_location(connection, trip_id)
+        recipients = _trip_subscriber_ids(connection, trip)
+    event_hub.publish(recipients)
+    return location
+
+
 @app.post("/api/trips")
 def create_trip(
     req: TripCreate,
@@ -476,6 +851,7 @@ def create_trip(
         "start": req.start,
         "end": req.end,
         "route": route,
+        "stop_order": [],
         "departure_date": req.departure_date.isoformat(),
         "starting_weight": 0,
         "max_weight": driver["load_limit"],
@@ -486,9 +862,9 @@ def create_trip(
         connection.execute(
             """
             INSERT INTO trips (
-                trip_id, driver_user_id, start, end, route_json, departure_date,
-                starting_weight, max_weight, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                trip_id, driver_user_id, start, end, route_json, stop_order_json,
+                departure_date, starting_weight, max_weight, status
+            ) VALUES (?, ?, ?, ?, ?, '[]', ?, ?, ?, ?)
             """,
             (
                 trip["trip_id"],
@@ -541,6 +917,57 @@ def get_transport_request(
                 if request["status"] == "pending"
                 else []
             ),
+        }
+
+
+@app.get("/api/requests/{request_id}/tracking")
+def get_request_tracking(
+    request_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    shipper = _require_account(current_user, "shipper")
+    initialize_database()
+    with database_connection() as connection:
+        request = _get_request(connection, request_id)
+        if not request or request["shipper_user_id"] != shipper["id"]:
+            raise HTTPException(status_code=404, detail="Transport request not found.")
+        trip = _get_trip(connection, request["trip_id"]) if request["trip_id"] else None
+        if not trip:
+            return {
+                "request": _public_request(request),
+                "trip": None,
+                "current_location": None,
+                "route_points": _static_request_route_points(request),
+            }
+        trip_requests = _get_trip_requests(connection, trip["trip_id"])
+        shipment_is_active = (
+            trip["status"] == "active"
+            and request["status"] in ("accepted", "in_transit")
+        )
+        location = (
+            _latest_trip_location(connection, trip["trip_id"])
+            if shipment_is_active
+            else None
+        )
+        route_points = (
+            _tracking_route_points(
+                trip,
+                trip_requests,
+                location,
+                visible_request_id=request_id,
+            )
+            if shipment_is_active
+            else _static_request_route_points(request)
+        )
+        return {
+            "request": _public_request(request),
+            "trip": {
+                key: value
+                for key, value in _public_trip(trip).items()
+                if key != "stop_order"
+            },
+            "current_location": location,
+            "route_points": route_points,
         }
 
 
@@ -704,15 +1131,18 @@ def get_trip_requests(
         if trip["status"] == "cancelled":
             return []
 
-        if trip["status"] == "planned":
+        if trip["status"] in ("planned", "active"):
             rows = connection.execute(
                 REQUEST_SELECT
                 + """
-                WHERE (r.status = 'pending' AND r.trip_id IS NULL)
+                WHERE (
+                    r.status = 'pending' AND r.trip_id IS NULL
+                    AND r.departure_date = ?
+                )
                    OR r.trip_id = ?
                 ORDER BY r.created_at
                 """,
-                (trip_id,),
+                (trip["departure_date"], trip_id),
             ).fetchall()
         else:
             rows = connection.execute(
@@ -724,16 +1154,25 @@ def get_trip_requests(
         assigned_requests = _get_trip_requests(connection, trip_id)
         result = []
         for request in candidates:
-            if not request_matches_trip(request, trip):
+            plan = (
+                _plan_request_for_trip(connection, trip, assigned_requests, request)
+                if request["status"] == "pending"
+                else None
+            )
+            if request["status"] == "pending" and not plan:
                 continue
-            capacity = get_request_capacity(trip, request, assigned_requests)
+            capacity = (
+                plan["request_capacity"]
+                if plan
+                else 0
+            )
             result.append({
                 **_public_request(request),
                 "can_accept": (
                     request["status"] == "pending"
-                    and trip["status"] == "planned"
-                    and capacity >= request["weight"]
+                    and bool(plan and plan["can_accept"])
                 ),
+                "request_capacity": capacity,
             })
         return result
 
@@ -751,7 +1190,7 @@ def accept_transport_request(
         trip = _get_trip(connection, trip_id)
         if not trip or trip["driver_user_id"] != driver["id"]:
             raise HTTPException(status_code=404, detail="Trip not found.")
-        if trip["status"] != "planned":
+        if trip["status"] not in ("planned", "active"):
             raise HTTPException(status_code=409, detail="This trip is not accepting requests.")
         request = _get_request(connection, request_id)
         if not request:
@@ -766,14 +1205,20 @@ def accept_transport_request(
                 status_code=409,
                 detail="This request is not available for acceptance.",
             )
-        if not request_matches_trip(request, trip):
+        if request["departure_date"] != trip["departure_date"]:
             raise HTTPException(
                 status_code=409,
-                detail="This request does not match the trip route and departure date.",
+                detail="This request does not match the trip departure date.",
             )
 
         assigned_requests = _get_trip_requests(connection, trip_id)
-        request_capacity = get_request_capacity(trip, request, assigned_requests)
+        plan = _plan_request_for_trip(connection, trip, assigned_requests, request)
+        if not plan:
+            raise HTTPException(
+                status_code=409,
+                detail="No available road route can include this shipment.",
+            )
+        request_capacity = plan["request_capacity"]
         if request["weight"] > request_capacity:
             raise HTTPException(
                 status_code=409,
@@ -788,12 +1233,28 @@ def accept_transport_request(
             """,
             (trip_id, request_id),
         )
+        connection.execute(
+            """
+            UPDATE trips
+            SET route_json = ?, stop_order_json = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE trip_id = ?
+            """,
+            (json.dumps(plan["route"]), json.dumps(plan["stop_order"]), trip_id),
+        )
+        updated_trip = _get_trip(connection, trip_id)
         result = {
             "request": _public_request(_get_request(connection, request_id)),
-            "trip": _get_trip_capacity(connection, trip),
+            "trip": _get_trip_capacity(connection, updated_trip),
         }
-        shipper_user_id = request["shipper_user_id"]
-    event_hub.publish([driver["id"], shipper_user_id])
+        trip_user_ids = {
+            row[0]
+            for row in connection.execute(
+                "SELECT DISTINCT shipper_user_id FROM transport_requests WHERE trip_id = ?",
+                (trip_id,),
+            ).fetchall()
+        }
+        trip_user_ids.update([driver["id"], request["shipper_user_id"]])
+    event_hub.publish(trip_user_ids)
     return result
 
 
@@ -851,8 +1312,8 @@ def _transition_transport_request(
                 (request_id,),
             )
         result = _public_request(_get_request(connection, request_id))
-        shipper_user_id = request["shipper_user_id"]
-    event_hub.publish([driver["id"], shipper_user_id])
+        recipients = _trip_subscriber_ids(connection, trip)
+    event_hub.publish(recipients)
     return result
 
 
@@ -931,6 +1392,11 @@ def _transition_trip(
             """,
             (new_status, trip_id),
         )
+        if action in ("complete", "cancel"):
+            connection.execute(
+                "DELETE FROM trip_live_locations WHERE trip_id = ?",
+                (trip_id,),
+            )
         if action == "cancel":
             connection.execute(
                 """
@@ -942,13 +1408,16 @@ def _transition_trip(
             )
         updated_trip = _get_trip(connection, trip_id)
         result = _get_trip_capacity(connection, updated_trip)
-        recipient_ids = [
-            driver["id"],
-            *(request["shipper_user_id"] for request in assigned_requests),
-        ]
+        recipient_ids = _trip_subscriber_ids(connection, updated_trip)
+        recipient_ids.add(driver["id"])
+        recipient_ids.update(
+            request["shipper_user_id"] for request in assigned_requests
+        )
         if action == "cancel":
             for request in assigned_requests:
-                recipient_ids.extend(_matching_driver_user_ids(connection, request))
+                recipient_ids.update(
+                    _matching_driver_user_ids(connection, request)
+                )
     event_hub.publish(recipient_ids)
     return result
 

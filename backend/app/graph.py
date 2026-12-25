@@ -1,4 +1,5 @@
 import heapq
+from math import asin, cos, radians, sin, sqrt
 
 # Bidirectional road graph: town -> {neighbor: OSRM driving distance in km}
 ROAD_GRAPH = {
@@ -105,6 +106,34 @@ ROAD_NODE_COORDINATES = {
     "Bhaktapur": (27.671, 85.4298),
     "Kalimati": (27.6983, 85.2989),
 }
+
+
+def _distance_km(
+    latitude_a: float,
+    longitude_a: float,
+    latitude_b: float,
+    longitude_b: float,
+) -> float:
+    latitude_delta = radians(latitude_b - latitude_a)
+    longitude_delta = radians(longitude_b - longitude_a)
+    haversine = (
+        sin(latitude_delta / 2) ** 2
+        + cos(radians(latitude_a))
+        * cos(radians(latitude_b))
+        * sin(longitude_delta / 2) ** 2
+    )
+    return 6371 * 2 * asin(sqrt(min(1, haversine)))
+
+
+def nearest_road_node(latitude: float, longitude: float) -> str:
+    return min(
+        ROAD_NODE_COORDINATES,
+        key=lambda node: _distance_km(
+            latitude,
+            longitude,
+            *ROAD_NODE_COORDINATES[node],
+        ),
+    )
 
 
 def shortest_path(start: str, end: str, graph=ROAD_GRAPH, blocked_edge=None):

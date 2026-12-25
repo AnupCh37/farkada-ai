@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
@@ -175,7 +176,6 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
   const [loadingRequests, setLoadingRequests] = useState(true);
   const [liveUpdatesStatus, setLiveUpdatesStatus] = useState<LiveUpdatesStatus>("connecting");
   const [liveUpdatesMessage, setLiveUpdatesMessage] = useState<string | null>(null);
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshRequests() {
@@ -419,25 +419,6 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       }),
     [refreshDashboard]
   );
-
-  async function cancelRequest(requestId: string) {
-    if (!window.confirm(`Cancel shipment ${requestId}? This cannot be undone.`)) return;
-    setError(null);
-    setCancellingId(requestId);
-    try {
-      const request = await apiFetch(`/api/requests/${requestId}/cancel`, {
-        method: "POST",
-      });
-      await refreshRequests();
-      if (result?.request.request_id === requestId) {
-        setResult({ ...result, request, assigned_trip: undefined, matching_trips: [] });
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not cancel shipment request.");
-    } finally {
-      setCancellingId(null);
-    }
-  }
 
   const requestsByTab: Record<ShipmentTab, TransportRequest[]> = {
     current: requests.filter(
@@ -771,21 +752,18 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
         </div>
         <div className="space-y-2">
           {visibleRequests.map((request) => (
-            <div key={request.request_id} className="flex items-center justify-between gap-3 rounded-xl border p-3">
-              <div>
+            <Link
+              key={request.request_id}
+                href={`/shipments/${encodeURIComponent(request.request_id)}`}
+                className="block rounded-xl border p-3 transition hover:border-emerald-500 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
+              >
                 <p className="text-sm font-semibold text-slate-900">
                   {request.category} · {request.item_description} · {request.weight} kg
                 </p>
                 <p className="text-xs text-slate-600">
-                  {request.request_id} ·{" "}
                   {request.start_location?.label || request.start} →{" "}
                   {request.end_location?.label || request.end} · {request.departure_date}
                 </p>
-                {(request.start_location || request.end_location) && (
-                  <p className="text-xs text-slate-500">
-                    Corridor: {request.start} → {request.end}
-                  </p>
-                )}
                 <p className="text-xs capitalize text-slate-500">
                   {request.status === "accepted"
                     ? "Accepted · awaiting pickup"
@@ -793,30 +771,10 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                       ? "Picked up · in transit"
                       : request.status.replace("_", " ")}
                 </p>
-                {(request.assigned_driver_id || request.picked_up_at || request.delivered_at) && (
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-xs text-slate-500">More shipment details</summary>
-                    <div className="mt-1 space-y-0.5 text-xs text-slate-500">
-                      {request.assigned_driver_id && (
-                        <p>Driver {request.assigned_driver_id} · Trip {request.trip_id}</p>
-                      )}
-                      {request.picked_up_at && <p>Picked up: {request.picked_up_at}</p>}
-                      {request.delivered_at && <p>Delivered: {request.delivered_at}</p>}
-                    </div>
-                  </details>
-                )}
-              </div>
-              {(request.status === "pending" || request.status === "accepted") && (
-                <button
-                  type="button"
-                  onClick={() => cancelRequest(request.request_id)}
-                  disabled={cancellingId !== null}
-                  className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
-                >
-                  {cancellingId === request.request_id ? "Cancelling..." : "Cancel"}
-                </button>
-              )}
-            </div>
+                <span className="mt-1 block text-xs font-semibold text-emerald-800">
+                  View shipment map and details →
+                </span>
+            </Link>
           ))}
           {!loadingRequests && visibleRequests.length === 0 && (
             <p className="text-sm text-slate-500">

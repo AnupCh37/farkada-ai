@@ -13,6 +13,34 @@ def request_matches_trip(request: dict, trip: dict) -> bool:
 
 
 def get_trip_capacity(trip: dict, requests: list[dict]) -> dict:
+    stop_order = trip.get("stop_order", [])
+    if stop_order:
+        requests_by_id = {request["request_id"]: request for request in requests}
+        current_load = trip["starting_weight"] + sum(
+            request["weight"]
+            for request in requests
+            if request["trip_id"] == trip["trip_id"]
+            and request["status"] == "in_transit"
+        )
+        booked_weight = current_load
+        for stop in stop_order:
+            request = requests_by_id.get(stop["request_id"])
+            if not request or request["trip_id"] != trip["trip_id"]:
+                continue
+            if stop["action"] == "pickup" and request["status"] == "accepted":
+                current_load += request["weight"]
+            elif stop["action"] == "dropoff" and request["status"] in (
+                "accepted",
+                "in_transit",
+            ):
+                current_load -= request["weight"]
+            booked_weight = max(booked_weight, current_load)
+        return {
+            **trip,
+            "booked_weight": booked_weight,
+            "remaining_capacity": max(0, trip["max_weight"] - booked_weight),
+        }
+
     route = trip["route"]
     segment_weights = [trip["starting_weight"] for _ in range(max(0, len(route) - 1))]
     for request in requests:

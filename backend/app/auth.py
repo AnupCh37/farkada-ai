@@ -75,6 +75,7 @@ def initialize_database() -> None:
                 start TEXT NOT NULL,
                 end TEXT NOT NULL,
                 route_json TEXT NOT NULL,
+                stop_order_json TEXT NOT NULL DEFAULT '[]',
                 departure_date TEXT NOT NULL,
                 starting_weight REAL NOT NULL,
                 max_weight REAL NOT NULL,
@@ -110,8 +111,22 @@ def initialize_database() -> None:
                 ON transport_requests(shipper_user_id, status, departure_date);
             CREATE INDEX IF NOT EXISTS requests_trip_status
                 ON transport_requests(trip_id, status);
+            CREATE TABLE IF NOT EXISTS trip_live_locations (
+                trip_id TEXT PRIMARY KEY REFERENCES trips(trip_id) ON DELETE CASCADE,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                accuracy_meters REAL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
+        trip_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(trips)").fetchall()
+        }
+        if "stop_order_json" not in trip_columns:
+            connection.execute(
+                "ALTER TABLE trips ADD COLUMN stop_order_json TEXT NOT NULL DEFAULT '[]'"
+            )
         request_columns = {
             row[1]
             for row in connection.execute(
