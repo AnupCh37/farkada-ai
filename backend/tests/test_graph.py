@@ -1,11 +1,23 @@
+from math import asin, cos, radians, sin, sqrt
 import unittest
 
 from app.graph import (
     ROAD_GRAPH,
     ROAD_NODE_COORDINATES,
-    nearest_corridor_node,
     shortest_path,
 )
+
+
+def straight_line_distance_km(point_a, point_b):
+    latitude_a, longitude_a = map(radians, point_a)
+    latitude_b, longitude_b = map(radians, point_b)
+    latitude_delta = latitude_b - latitude_a
+    longitude_delta = longitude_b - longitude_a
+    haversine = (
+        sin(latitude_delta / 2) ** 2
+        + cos(latitude_a) * cos(latitude_b) * sin(longitude_delta / 2) ** 2
+    )
+    return 6371 * 2 * asin(sqrt(haversine))
 
 
 class RoadGraphTests(unittest.TestCase):
@@ -36,5 +48,16 @@ class RoadGraphTests(unittest.TestCase):
 
     def test_every_road_node_has_coordinates_for_map_selection(self):
         self.assertEqual(set(ROAD_GRAPH), set(ROAD_NODE_COORDINATES))
-        self.assertEqual(nearest_corridor_node(27.8106, 84.8286), "Malekhu")
-        self.assertEqual(nearest_corridor_node(27.6983, 85.2989), "Kalimati")
+
+    def test_graph_distances_are_not_shorter_than_straight_line_distances(self):
+        for start, neighbors in ROAD_GRAPH.items():
+            for end, distance in neighbors.items():
+                straight_line = straight_line_distance_km(
+                    ROAD_NODE_COORDINATES[start],
+                    ROAD_NODE_COORDINATES[end],
+                )
+                self.assertGreaterEqual(
+                    distance,
+                    straight_line - 0.1,
+                    f"{start} to {end} is shorter than its straight-line distance",
+                )

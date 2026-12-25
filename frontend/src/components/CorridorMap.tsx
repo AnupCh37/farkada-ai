@@ -3,12 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import {
-  nearestCorridorNode,
   type CorridorCoordinates,
   type LocationEndpoint,
   type MapLocation,
   type MapSelectionMode,
 } from "@/lib/locations";
+
+interface OsrmWaypoint {
+  distance: number;
+  location: [number, number];
+}
 
 interface OsrmRouteResponse {
   code: string;
@@ -18,6 +22,12 @@ interface OsrmRouteResponse {
       coordinates: [number, number][];
     };
   }>;
+  waypoints?: OsrmWaypoint[];
+}
+
+interface DrivingGeometry {
+  coordinates: [number, number][];
+  waypoints: OsrmWaypoint[];
 }
 
 interface CorridorMapProps {
@@ -28,6 +38,9 @@ interface CorridorMapProps {
   dropoffLocation: MapLocation | null;
   pickupCorridor: string | null;
   dropoffCorridor: string | null;
+  pickupRoadCorridor: string | null;
+  dropoffRoadCorridor: string | null;
+  showCorridorRoute?: boolean;
   selectionMode: MapSelectionMode;
   onMapLocationSelect: (endpoint: LocationEndpoint, location: MapLocation) => void;
   onCorridorSelect: (node: string) => void;
@@ -35,8 +48,8 @@ interface CorridorMapProps {
 
 async function fetchDrivingGeometry(
   points: [number, number][],
-): Promise<[number, number][]> {
-  if (points.length < 2) return points;
+): Promise<DrivingGeometry> {
+  if (points.length < 2) return { coordinates: points, waypoints: [] };
   const coordinates = points.map(([lat, lng]) => `${lng},${lat}`).join(";");
   const response = await fetch(
     `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`,
@@ -50,7 +63,10 @@ async function fetchDrivingGeometry(
   if (result.code !== "Ok" || !routeCoordinates?.length) {
     throw new Error(result.message || "No driving route is available for this leg.");
   }
-  return routeCoordinates.map(([lng, lat]) => [lat, lng]);
+  return {
+    coordinates: routeCoordinates.map(([lng, lat]) => [lat, lng]),
+    waypoints: result.waypoints || [],
+  };
 }
 
 function createPopupContent(title: string, description: string) {
@@ -80,6 +96,9 @@ export default function CorridorMap({
   dropoffLocation,
   pickupCorridor,
   dropoffCorridor,
+  pickupRoadCorridor,
+  dropoffRoadCorridor,
+  showCorridorRoute = true,
   selectionMode,
   onMapLocationSelect,
   onCorridorSelect,
@@ -91,6 +110,7 @@ export default function CorridorMap({
   const onMapLocationSelectRef = useRef(onMapLocationSelect);
   const onCorridorSelectRef = useRef(onCorridorSelect);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const [routeWarnings, setRouteWarnings] = useState<string[]>([]);
 
   useEffect(() => {
     selectionModeRef.current = selectionMode;
@@ -133,80 +153,116 @@ export default function CorridorMap({
     let cancelled = false;
     layerGroup.clearLayers();
     setRouteError(null);
+    setRouteWarnings([]);
 
     async function draw(activeLayerGroup: L.LayerGroup, activeMap: L.Map) {
       const allBounds: [number, number][] = [];
+      const snapWarnings = new Set<string>();
+      const drawSnapConnector = (
+        point: [number, number],
+        waypoint: OsrmWaypoint | undefined,
+        label: string,
+      ) => {
+        if (!waypoint || waypoint.distance < 100) return;
+        const snappedPoint: [number, number] = [
+          waypoint.location[1],
+          waypoint.location[0],
+        ];
+        L.polyline([point, snappedPoint], {
+          color: "#f97316",
+          weight: 2,
+          dashArray: "4, 6",
+          opacity: 0.9,
+        })
+          .bindTooltip(`${label} road snap: ${Math.round(waypoint.distance)} m`)
+          .addTo(activeLayerGroup);
+        allBounds.push(point, snappedPoint);
+        if (waypoint.distance > 500) {
+          snapWarnings.add(
+            `${label} is ${Math.round(waypoint.distance)} m from the nearest routable road.`,
+          );
+        }
+      };
       const pickupNode =
         pickupCorridor ||
-        (pickupLocation
-          ? nearestCorridorNode(pickupLocation, coordinates)
-          : null);
+        pickupRoadCorridor;
       const dropoffNode =
         dropoffCorridor ||
-        (dropoffLocation
-          ? nearestCorridorNode(dropoffLocation, coordinates)
-          : null);
+        dropoffRoadCorridor;
       const pickupHub = pickupNode ? coordinates[pickupNode] : null;
       const dropoffHub = dropoffNode ? coordinates[dropoffNode] : null;
 
-      if (blockedEdge?.length === 2) {
+      if (showCorridorRoute && blockedEdge?.length === 2) {
         const start = coordinates[blockedEdge[0]];
         const end = coordinates[blockedEdge[1]];
         if (start && end) {
-          const geometry = await fetchDrivingGeometry([start, end]);
+          const routeGeometry = await fetchDrivingGeometry([start, end]);
           if (cancelled) return;
-          L.polyline(geometry, {
+          L.polyline(routeGeometry.coordinates, {
             color: "#991b1b",
             weight: 6,
             dashArray: "10, 8",
           }).bindTooltip(`BLOCKED: ${blockedEdge[0]} ↔ ${blockedEdge[1]}`).addTo(activeLayerGroup);
-          allBounds.push(...geometry);
+          allBounds.push(...routeGeometry.coordinates);
         }
       }
 
       if (pickupLocation && pickupHub && pickupNode) {
-        const geometry = await fetchDrivingGeometry([
+        const routeGeometry = await fetchDrivingGeometry([
           [pickupLocation.lat, pickupLocation.lng],
           pickupHub,
         ]);
         if (cancelled) return;
-        L.polyline(geometry, {
+        L.polyline(routeGeometry.coordinates, {
           color: "#dc2626",
           weight: 5,
           opacity: 0.95,
         }).bindTooltip(`Pickup access route to ${pickupNode}`).addTo(activeLayerGroup);
-        allBounds.push(...geometry);
+        allBounds.push(...routeGeometry.coordinates);
+        drawSnapConnector(
+          [pickupLocation.lat, pickupLocation.lng],
+          routeGeometry.waypoints[0],
+          "Pickup pin",
+        );
+        drawSnapConnector(pickupHub, routeGeometry.waypoints[1], `${pickupNode} hub`);
       }
 
-      if (route.length > 1) {
+      if (showCorridorRoute && route.length > 1) {
         const routePoints = route
           .map((node) => coordinates[node])
           .filter((point): point is [number, number] => Boolean(point));
         if (routePoints.length > 1) {
-          const geometry = await fetchDrivingGeometry(routePoints);
+          const routeGeometry = await fetchDrivingGeometry(routePoints);
           if (cancelled) return;
-          L.polyline(geometry, {
+          L.polyline(routeGeometry.coordinates, {
             color: "#059669",
             weight: 5,
             opacity: 0.95,
           }).bindTooltip("Backhaul truck corridor route").addTo(activeLayerGroup);
-          allBounds.push(...geometry);
+          allBounds.push(...routeGeometry.coordinates);
         }
       }
 
       if (dropoffLocation && dropoffHub && dropoffNode) {
-        const geometry = await fetchDrivingGeometry([
+        const routeGeometry = await fetchDrivingGeometry([
           dropoffHub,
           [dropoffLocation.lat, dropoffLocation.lng],
         ]);
         if (cancelled) return;
-        L.polyline(geometry, {
+        L.polyline(routeGeometry.coordinates, {
           color: "#dc2626",
           weight: 5,
           opacity: 0.95,
         }).bindTooltip(`Drop-off access route from ${dropoffNode}`).addTo(activeLayerGroup);
-        allBounds.push(...geometry);
+        allBounds.push(...routeGeometry.coordinates);
+        drawSnapConnector(dropoffHub, routeGeometry.waypoints[0], `${dropoffNode} hub`);
+        drawSnapConnector(
+          [dropoffLocation.lat, dropoffLocation.lng],
+          routeGeometry.waypoints[1],
+          "Drop-off pin",
+        );
       }
+      setRouteWarnings(Array.from(snapWarnings));
 
       for (const [endpoint, location, corridor, color] of [
         ["Pickup", pickupLocation, pickupNode, "#dc2626"],
@@ -245,19 +301,21 @@ export default function CorridorMap({
         }
       }
 
-      route.forEach((node, index) => {
-        const point = coordinates[node];
-        if (!point) return;
-        L.circleMarker(point, {
-          radius: 5,
-          fillColor: "#10b981",
-          color: "#fff",
-          weight: 2,
-          fillOpacity: 1,
-        })
-          .bindTooltip(`${index + 1}. ${node}`)
-          .addTo(activeLayerGroup);
-      });
+      if (showCorridorRoute) {
+        route.forEach((node, index) => {
+          const point = coordinates[node];
+          if (!point) return;
+          L.circleMarker(point, {
+            radius: 5,
+            fillColor: "#10b981",
+            color: "#fff",
+            weight: 2,
+            fillOpacity: 1,
+          })
+            .bindTooltip(`${index + 1}. ${node}`)
+            .addTo(activeLayerGroup);
+        });
+      }
 
       if (
         selectionMode.endsWith("corridor")
@@ -288,7 +346,7 @@ export default function CorridorMap({
           [dropoffLocation.lat, dropoffLocation.lng],
           Math.min(activeMap.getZoom(), 6),
         );
-      } else if (route.length > 1 && allBounds.length > 1) {
+      } else if (showCorridorRoute && route.length > 1 && allBounds.length > 1) {
         activeMap.fitBounds(L.latLngBounds(allBounds), { padding: [32, 32] });
       }
     }
@@ -308,10 +366,13 @@ export default function CorridorMap({
     coordinates,
     dropoffCorridor,
     dropoffLocation,
+    dropoffRoadCorridor,
     pickupCorridor,
     pickupLocation,
+    pickupRoadCorridor,
     route,
     selectionMode,
+    showCorridorRoute,
   ]);
 
   return (
@@ -330,6 +391,11 @@ export default function CorridorMap({
           {routeError}
         </p>
       )}
+      {routeWarnings.map((warning) => (
+        <p key={warning} role="status" className="text-xs text-amber-700">
+          {warning} The dashed orange connector shows the offset.
+        </p>
+      ))}
     </div>
   );
 }

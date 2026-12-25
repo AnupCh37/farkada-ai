@@ -24,7 +24,6 @@ from app.events import event_hub
 from app.graph import (
     ROAD_GRAPH,
     ROAD_NODE_COORDINATES,
-    nearest_corridor_node,
     shortest_path,
 )
 from app.matcher import find_best_driver
@@ -564,22 +563,13 @@ def create_transport_request(
             detail="Choose both a pickup and a drop-off location.",
         )
     if has_map_location:
-        start = (
-            req.pickup_corridor
-            or req.start
-            or nearest_corridor_node(
-                req.start_location.lat,
-                req.start_location.lng,
+        start = req.pickup_corridor or req.start
+        end = req.dropoff_corridor or req.end
+        if start is None or end is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Select a road-connected corridor hub for pickup and drop-off.",
             )
-        )
-        end = (
-            req.dropoff_corridor
-            or req.end
-            or nearest_corridor_node(
-                req.end_location.lat,
-                req.end_location.lng,
-            )
-        )
     else:
         start = req.pickup_corridor or req.start
         end = req.dropoff_corridor or req.end

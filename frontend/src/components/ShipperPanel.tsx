@@ -6,12 +6,13 @@ import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
 import {
-  nearestCorridorNode,
+  nearestCorridorNodeByRoad,
   searchOpenStreetMapPlaces,
   type CorridorCoordinates,
   type LocationEndpoint,
   type MapLocation,
   type MapSelectionMode,
+  type RoadCorridorSelection,
 } from "@/lib/locations";
 
 const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
@@ -90,6 +91,45 @@ function localDateString(dayOffset = 0) {
   return `${year}-${month}-${day}`;
 }
 
+function getCurrentDeviceLocation(): Promise<MapLocation> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      reject(new Error("This browser does not support device location."));
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const { latitude, longitude } = coords;
+        if (
+          latitude < 26.3 ||
+          latitude > 30.5 ||
+          longitude < 80 ||
+          longitude > 88.3
+        ) {
+          reject(new Error("Your current location is outside the supported Nepal map area."));
+          return;
+        }
+        resolve({
+          lat: latitude,
+          lng: longitude,
+          label: `My location (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`,
+        });
+      },
+      (error) => {
+        const message =
+          error.code === error.PERMISSION_DENIED
+            ? "Location permission was denied. Allow location access and try again."
+            : error.code === error.POSITION_UNAVAILABLE
+              ? "Your device could not determine its current location."
+              : "Location lookup timed out. Please try again.";
+        reject(new Error(message));
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+    );
+  });
+}
+
 export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelProps) {
   const [nodes, setNodes] = useState<string[]>([]);
   const [coordinates, setCoordinates] = useState<CorridorCoordinates>({});
@@ -99,6 +139,11 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
   const [dropoffLocation, setDropoffLocation] = useState<MapLocation | null>(null);
   const [pickupCorridor, setPickupCorridor] = useState<string | null>(null);
   const [dropoffCorridor, setDropoffCorridor] = useState<string | null>(null);
+  const [roadCorridors, setRoadCorridors] = useState<{
+    pickup: RoadCorridorSelection | null;
+    dropoff: RoadCorridorSelection | null;
+  }>({ pickup: null, dropoff: null });
+  const [roadCorridorError, setRoadCorridorError] = useState<string | null>(null);
   const [selectionMode, setSelectionMode] = useState<MapSelectionMode>("pickup");
   const [searchText, setSearchText] = useState<Record<LocationEndpoint, string>>({
     pickup: "",
@@ -109,6 +154,10 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     dropoff: [],
   });
   const [searching, setSearching] = useState<Record<LocationEndpoint, boolean>>({
+    pickup: false,
+    dropoff: false,
+  });
+  const [locating, setLocating] = useState<Record<LocationEndpoint, boolean>>({
     pickup: false,
     dropoff: false,
   });
@@ -146,6 +195,38 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       .finally(() => setLoadingRequests(false));
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    setRoadCorridors({ pickup: null, dropoff: null });
+    setRoadCorridorError(null);
+    if (Object.keys(coordinates).length === 0) return;
+
+    Promise.all([
+      pickupLocation
+        ? nearestCorridorNodeByRoad(pickupLocation, coordinates)
+        : Promise.resolve(null),
+      dropoffLocation
+        ? nearestCorridorNodeByRoad(dropoffLocation, coordinates)
+        : Promise.resolve(null),
+    ])
+      .then(([pickup, dropoff]) => {
+        if (!cancelled) setRoadCorridors({ pickup, dropoff });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setRoadCorridorError(
+            err instanceof Error
+              ? err.message
+              : "Could not find a road-connected corridor hub.",
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [coordinates, dropoffLocation, pickupLocation]);
+
   async function toggleRoadblock() {
     setError(null);
     try {
@@ -164,8 +245,10 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     const boundedLocation = { ...location, label: location.label.slice(0, 200) };
     if (endpoint === "pickup") {
       setPickupLocation(boundedLocation);
+      setPickupCorridor(null);
     } else {
       setDropoffLocation(boundedLocation);
+      setDropoffCorridor(null);
     }
     setSearchErrors((current) => ({ ...current, [endpoint]: null }));
     setResult(null);
@@ -227,6 +310,26 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     setSelectionMode(endpoint);
   }
 
+  async function locateCurrentDevice(endpoint: LocationEndpoint) {
+    setLocating((current) => ({ ...current, [endpoint]: true }));
+    setSearchErrors((current) => ({ ...current, [endpoint]: null }));
+    setSelectionMode(endpoint);
+    try {
+      const location = await getCurrentDeviceLocation();
+      setLocation(endpoint, location);
+      setSearchText((current) => ({ ...current, [endpoint]: location.label }));
+      setSearchResults((current) => ({ ...current, [endpoint]: [] }));
+    } catch (err) {
+      setSearchErrors((current) => ({
+        ...current,
+        [endpoint]:
+          err instanceof Error ? err.message : "Could not read the device location.",
+      }));
+    } finally {
+      setLocating((current) => ({ ...current, [endpoint]: false }));
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
@@ -235,12 +338,13 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       setError("Choose both a pickup and a drop-off location on the map.");
       return;
     }
-    const matchedPickupCorridor =
-      pickupCorridor || nearestCorridorNode(pickupLocation, coordinates);
-    const matchedDropoffCorridor =
-      dropoffCorridor || nearestCorridorNode(dropoffLocation, coordinates);
+    const matchedPickupCorridor = pickupCorridor || roadCorridors.pickup?.node;
+    const matchedDropoffCorridor = dropoffCorridor || roadCorridors.dropoff?.node;
     if (!matchedPickupCorridor || !matchedDropoffCorridor) {
-      setError("Corridor locations are still loading. Please try again.");
+      setError(
+        roadCorridorError ||
+          "Finding the nearest road-connected hub. Please try again in a moment.",
+      );
       return;
     }
     if (matchedPickupCorridor === matchedDropoffCorridor) {
@@ -258,8 +362,8 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           shipper_name: shipperName,
           start_location: pickupLocation,
           end_location: dropoffLocation,
-          pickup_corridor: pickupCorridor,
-          dropoff_corridor: dropoffCorridor,
+          pickup_corridor: matchedPickupCorridor,
+          dropoff_corridor: matchedDropoffCorridor,
           weight: Number(weight),
           category,
           item_description: itemDescription,
@@ -280,13 +384,6 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     result?.matching_trips[0]?.route ||
     result?.request.route ||
     EMPTY_ROUTE;
-  const nearestPickupCorridor = pickupLocation
-    ? nearestCorridorNode(pickupLocation, coordinates)
-    : null;
-  const nearestDropoffCorridor = dropoffLocation
-    ? nearestCorridorNode(dropoffLocation, coordinates)
-    : null;
-
   const latestRequestId = result?.request.request_id;
   const refreshDashboard = useCallback(async () => {
     setError(null);
@@ -385,25 +482,26 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           dropoffLocation={dropoffLocation}
           pickupCorridor={pickupCorridor}
           dropoffCorridor={dropoffCorridor}
+          pickupRoadCorridor={roadCorridors.pickup?.node || null}
+          dropoffRoadCorridor={roadCorridors.dropoff?.node || null}
+          showCorridorRoute={false}
           selectionMode={selectionMode}
           onMapLocationSelect={handleMapLocationSelect}
           onCorridorSelect={handleCorridorSelect}
         />
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
           <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-600" />Pickup/drop-off access routes</span>
-          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-600" />Truck corridor route</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-orange-500" />Road snap offsets</span>
         </div>
         <p className="text-xs text-slate-500">
-          Search and road directions use OpenStreetMap services. Search is limited to Nepal; click or drag a pin to fine-tune a location.
+          Road-connected hubs are selected by driving distance. Orange dashed lines show map pins that sit away from a routable road.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {(["pickup", "dropoff"] as const).map((endpoint) => {
             const isPickup = endpoint === "pickup";
             const location = isPickup ? pickupLocation : dropoffLocation;
             const title = isPickup ? "Pickup location" : "Drop-off location";
-            const nearestCorridor = isPickup
-              ? nearestPickupCorridor
-              : nearestDropoffCorridor;
+            const roadCorridor = roadCorridors[endpoint];
             const selectedCorridor = isPickup ? pickupCorridor : dropoffCorridor;
             return (
               <div key={endpoint} className="space-y-2">
@@ -428,8 +526,10 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                       setSearchResults((current) => ({ ...current, [endpoint]: [] }));
                       if (isPickup) {
                         setPickupLocation(null);
+                        setPickupCorridor(null);
                       } else {
                         setDropoffLocation(null);
+                        setDropoffCorridor(null);
                       }
                       setResult(null);
                     }}
@@ -464,6 +564,14 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                     ? "Click the map to place this point"
                     : "Choose this point on the map"}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => void locateCurrentDevice(endpoint)}
+                  disabled={locating[endpoint]}
+                  className="ml-3 text-xs font-semibold text-slate-700 underline disabled:opacity-60"
+                >
+                  {locating[endpoint] ? "Getting location..." : "Use my location"}
+                </button>
                 {searchErrors[endpoint] && (
                   <p role="alert" className="text-xs text-amber-700">
                     {searchErrors[endpoint]}
@@ -495,7 +603,13 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                     <strong>
                       {selectedCorridor
                         ? `${selectedCorridor} (manual)`
-                        : nearestCorridor || "select a location"}
+                        : roadCorridor
+                          ? `${roadCorridor.node} (${roadCorridor.distanceKm.toFixed(1)} km by road)`
+                          : !location
+                            ? "select a location"
+                          : roadCorridorError
+                            ? "road lookup failed"
+                            : "finding nearest road hub..."}
                     </strong>
                   </p>
                   <button

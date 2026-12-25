@@ -13,30 +13,88 @@ export type MapSelectionMode =
   | "pickup-corridor"
   | "dropoff-corridor";
 
+export interface RoadCorridorSelection {
+  node: string;
+  distanceKm: number;
+  sourceSnapDistanceMeters: number;
+  destinationSnapDistanceMeters: number;
+}
+
+interface OsrmWaypoint {
+  distance: number;
+  location: [number, number];
+}
+
+interface OsrmTableResponse {
+  code: string;
+  message?: string;
+  distances?: Array<Array<number | null>>;
+  sources?: OsrmWaypoint[];
+  destinations?: OsrmWaypoint[];
+}
+
 let geocodingQueue: Promise<void> = Promise.resolve();
 let lastGeocodingRequestAt = 0;
 
-export function nearestCorridorNode(
+export async function nearestCorridorNodeByRoad(
   location: MapLocation,
   coordinates: CorridorCoordinates,
-): string | null {
-  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
-  const distanceKm = ([latitude, longitude]: [number, number]) => {
-    const latitudeDelta = toRadians(latitude - location.lat);
-    const longitudeDelta = toRadians(longitude - location.lng);
-    const haversine =
-      Math.sin(latitudeDelta / 2) ** 2 +
-      Math.cos(toRadians(location.lat)) *
-        Math.cos(toRadians(latitude)) *
-        Math.sin(longitudeDelta / 2) ** 2;
-    return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, haversine)));
-  };
-
+): Promise<RoadCorridorSelection | null> {
   const candidates = Object.entries(coordinates);
   if (candidates.length === 0) return null;
-  return candidates.reduce((nearest, candidate) =>
-    distanceKm(candidate[1]) < distanceKm(nearest[1]) ? candidate : nearest
-  )[0];
+  const destinations = candidates
+    .map(([, [latitude, longitude]]) => `${longitude},${latitude}`)
+    .join(";");
+  const response = await fetch(
+    `https://router.project-osrm.org/table/v1/driving/${location.lng},${location.lat};${destinations}?sources=0&destinations=${candidates
+      .map((_, index) => index + 1)
+      .join(";")}&annotations=distance`,
+    { cache: "no-store" },
+  );
+  if (!response.ok) {
+    throw new Error(`Road-distance lookup failed (${response.status}).`);
+  }
+
+  const result: OsrmTableResponse = await response.json();
+  const distances = result.distances?.[0];
+  const source = result.sources?.[0];
+  if (
+    result.code !== "Ok" ||
+    !distances ||
+    !source ||
+    !result.destinations ||
+    result.destinations.length !== candidates.length
+  ) {
+    throw new Error(result.message || "Road-distance lookup returned an invalid response.");
+  }
+
+  let nearest: RoadCorridorSelection | null = null;
+  candidates.forEach(([node], index) => {
+    const distanceMeters = distances[index];
+    const destination = result.destinations?.[index];
+    if (
+      distanceMeters === null ||
+      distanceMeters === undefined ||
+      !Number.isFinite(distanceMeters) ||
+      !destination ||
+      !Number.isFinite(destination.distance)
+    ) {
+      return;
+    }
+
+    if (!nearest || distanceMeters < nearest.distanceKm * 1000) {
+      nearest = {
+        node,
+        distanceKm: distanceMeters / 1000,
+        sourceSnapDistanceMeters: source.distance,
+        destinationSnapDistanceMeters: destination.distance,
+      };
+    }
+  });
+  if (!nearest) {
+    throw new Error("No road-connected corridor hub is reachable from this location.");
+  }
+  return nearest;
 }
 
 interface NominatimResult {

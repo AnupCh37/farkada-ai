@@ -1,59 +1,68 @@
 import heapq
-from math import asin, cos, radians, sin, sqrt
 
-# Bidirectional road graph: town -> {neighbor: distance_km}
+# Bidirectional road graph: town -> {neighbor: OSRM driving distance in km}
 ROAD_GRAPH = {
     # East-West Highway: eastern trade corridor
-    "Kakarbhitta": {"Birtamod": 17},
-    "Birtamod": {"Kakarbhitta": 17, "Damak": 22},
-    "Damak": {"Birtamod": 22, "Itahari": 40},
-    "Itahari": {"Damak": 40, "Lahan": 77, "Biratnagar": 22},
-    "Biratnagar": {"Itahari": 22},
-    "Lahan": {"Itahari": 77, "Mirchaiya": 17},
-    "Mirchaiya": {"Lahan": 17, "Bardibas": 45},
-    "Bardibas": {"Mirchaiya": 45, "Janakpur": 25, "Nijgadh": 84, "Sindhuli": 78},
-    "Janakpur": {"Bardibas": 25},
-    "Nijgadh": {"Bardibas": 84, "Pathlaiya": 25},
-    "Pathlaiya": {"Nijgadh": 25, "Hetauda": 32, "Birgunj": 25},
-    "Birgunj": {"Pathlaiya": 25},
+    "Kakarbhitta": {"Birtamod": 16.8},
+    "Birtamod": {"Kakarbhitta": 16.8, "Damak": 33.0},
+    "Damak": {"Birtamod": 33.0, "Itahari": 43.3},
+    "Itahari": {"Damak": 43.3, "Lahan": 105.8, "Biratnagar": 25.0},
+    "Biratnagar": {"Itahari": 25.0},
+    "Lahan": {"Itahari": 105.8, "Mirchaiya": 33.7},
+    "Mirchaiya": {"Lahan": 33.7, "Bardibas": 42.9},
+    "Bardibas": {
+        "Mirchaiya": 42.9,
+        "Janakpur": 35.2,
+        "Nijgadh": 83.4,
+        "Sindhuli": 71.0,
+    },
+    "Janakpur": {"Bardibas": 35.2},
+    "Nijgadh": {"Bardibas": 83.4, "Pathlaiya": 21.3},
+    "Pathlaiya": {"Nijgadh": 21.3, "Hetauda": 33.4, "Birgunj": 21.6},
+    "Birgunj": {"Pathlaiya": 21.6},
 
     # East-West Highway: western trade corridor
-    "Butwal": {"Narayangadh": 115, "Lamahi": 145, "Bhairahawa": 25},
-    "Bhairahawa": {"Butwal": 25},
-    "Lamahi": {"Butwal": 145, "Kohalpur": 108, "Ghorahi": 25},
-    "Ghorahi": {"Lamahi": 25},
-    "Kohalpur": {"Lamahi": 108, "Nepalgunj": 15, "Surkhet": 85, "Dhangadhi": 161},
-    "Nepalgunj": {"Kohalpur": 15},
-    "Surkhet": {"Kohalpur": 85},
-    "Dhangadhi": {"Kohalpur": 161, "Mahendranagar": 55},
-    "Mahendranagar": {"Dhangadhi": 55},
+    "Butwal": {"Narayangadh": 118.6, "Lamahi": 146.6, "Bhairahawa": 24.7},
+    "Bhairahawa": {"Butwal": 24.7},
+    "Lamahi": {"Butwal": 146.6, "Kohalpur": 105.7, "Ghorahi": 45.9},
+    "Ghorahi": {"Lamahi": 45.9},
+    "Kohalpur": {
+        "Lamahi": 105.7,
+        "Nepalgunj": 21.2,
+        "Surkhet": 86.7,
+        "Dhangadhi": 170.9,
+    },
+    "Nepalgunj": {"Kohalpur": 21.2},
+    "Surkhet": {"Kohalpur": 86.7},
+    "Dhangadhi": {"Kohalpur": 170.9, "Mahendranagar": 59.6},
+    "Mahendranagar": {"Dhangadhi": 59.6},
 
     # Prithvi Highway and Pokhara connection
-    "Narayangadh": {"Mugling": 36, "Hetauda": 78, "Butwal": 115},
-    "Mugling": {"Narayangadh": 36, "Malekhu": 35, "Pokhara": 95},
-    "Pokhara": {"Mugling": 95},
-    "Malekhu": {"Mugling": 35, "Dhading": 26},
-    "Dhading": {"Malekhu": 26, "Naubise": 28},
-    "Naubise": {"Dhading": 28, "Palung": 40, "Kalimati": 26},
+    "Narayangadh": {"Mugling": 36.0, "Hetauda": 77.5, "Butwal": 118.6},
+    "Mugling": {"Narayangadh": 36.0, "Malekhu": 38.4, "Pokhara": 90.3},
+    "Pokhara": {"Mugling": 90.3},
+    "Malekhu": {"Mugling": 38.4, "Dhading": 26.2},
+    "Dhading": {"Malekhu": 26.2, "Naubise": 69.7},
+    "Naubise": {"Dhading": 69.7, "Palung": 41.4, "Kalimati": 25.9},
 
     # Tribhuvan Highway (Hetauda -> Kalimati)
-    "Hetauda": {"Narayangadh": 78, "Palung": 55, "Pathlaiya": 32},
-    "Palung": {"Hetauda": 55, "Daman": 12, "Naubise": 40},
-    "Daman": {"Palung": 12},
+    "Hetauda": {"Narayangadh": 77.5, "Palung": 62.6, "Pathlaiya": 33.4},
+    "Palung": {"Hetauda": 62.6, "Daman": 7.4, "Naubise": 41.4},
+    "Daman": {"Palung": 7.4},
 
     # BP Highway
-    "Sindhuli": {"Khurkot": 39, "Bardibas": 78},
-    "Khurkot": {"Sindhuli": 39, "Nepalthok": 36},
-    "Nepalthok": {"Khurkot": 36, "Dhulikhel": 45},
-    "Dhulikhel": {"Nepalthok": 45, "Banepa": 4},
+    "Sindhuli": {"Khurkot": 35.5, "Bardibas": 71.0},
+    "Khurkot": {"Sindhuli": 35.5, "Nepalthok": 20.0},
+    "Nepalthok": {"Khurkot": 20.0, "Dhulikhel": 114.0},
+    "Dhulikhel": {"Nepalthok": 114.0, "Banepa": 2.9},
 
     # Araniko Highway
-    "Panchkhal": {"Banepa": 14},
-    "Banepa": {"Dhulikhel": 4, "Panchkhal": 14, "Bhaktapur": 14},
-    "Bhaktapur": {"Banepa": 14, "Kalimati": 14},
+    "Panchkhal": {"Banepa": 18.3},
+    "Banepa": {"Dhulikhel": 2.9, "Panchkhal": 18.3, "Bhaktapur": 11.9},
+    "Bhaktapur": {"Banepa": 11.9, "Kalimati": 18.0},
 
     # Central Hub
-    "Kalimati": {"Naubise": 26, "Bhaktapur": 14},
+    "Kalimati": {"Naubise": 25.9, "Bhaktapur": 18.0},
 }
 
 ROAD_NODE_COORDINATES = {
@@ -96,34 +105,6 @@ ROAD_NODE_COORDINATES = {
     "Bhaktapur": (27.671, 85.4298),
     "Kalimati": (27.6983, 85.2989),
 }
-
-
-def _distance_km(
-    latitude_a: float,
-    longitude_a: float,
-    latitude_b: float,
-    longitude_b: float,
-) -> float:
-    latitude_delta = radians(latitude_b - latitude_a)
-    longitude_delta = radians(longitude_b - longitude_a)
-    haversine = (
-        sin(latitude_delta / 2) ** 2
-        + cos(radians(latitude_a))
-        * cos(radians(latitude_b))
-        * sin(longitude_delta / 2) ** 2
-    )
-    return 6371 * 2 * asin(sqrt(haversine))
-
-
-def nearest_corridor_node(latitude: float, longitude: float) -> str:
-    return min(
-        ROAD_GRAPH,
-        key=lambda node: _distance_km(
-            latitude,
-            longitude,
-            *ROAD_NODE_COORDINATES[node],
-        ),
-    )
 
 
 def shortest_path(start: str, end: str, graph=ROAD_GRAPH, blocked_edge=None):
