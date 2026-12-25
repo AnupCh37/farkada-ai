@@ -15,6 +15,12 @@ SYNTHETIC_CATEGORY_CODES = {
     "Heavy metals": 1,
     "Farming goods": 2,
     "Industrial items": 3,
+    "Food and beverages": 2,
+    "Construction materials": 3,
+    "Textiles and garments": 3,
+    "Electronics and appliances": 3,
+    "Furniture and household goods": 3,
+    "Automotive parts": 1,
 }
 
 MATCH_FEATURE_NAMES = (

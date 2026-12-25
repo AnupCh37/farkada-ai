@@ -5,8 +5,10 @@ import Link from "next/link";
 import LoginPanel, { AuthUser } from "@/components/LoginPanel";
 import ShipperPanel from "@/components/ShipperPanel";
 import DriverPanel from "@/components/DriverPanel";
+import { useLanguage } from "@/components/LanguageProvider";
 
 export default function SignInPage() {
+  const { t } = useLanguage();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checking, setChecking] = useState(true);
 
@@ -38,7 +40,7 @@ export default function SignInPage() {
       <main data-theme="combined" className="min-h-screen bg-slate-100 px-4 py-16">
         <div className="mx-auto mb-5 max-w-md">
           <Link href="/" className="text-sm font-semibold text-slate-600 hover:text-emerald-700">
-            Back to home
+            {t("Back to home", "गृहपृष्ठमा फर्कनुहोस्")}
           </Link>
         </div>
         <LoginPanel onLogin={(loggedInUser) => setUser(loggedInUser)} />
@@ -52,7 +54,7 @@ export default function SignInPage() {
         <div>
           <p className="text-sm font-bold text-slate-900">{user.name}</p>
           <p className="text-xs capitalize text-slate-500">
-            {user.role} Account{" "}
+            {t(user.role === "driver" ? "Driver" : "Shipper", user.role === "driver" ? "चालक" : "सामान पठाउने")} {t("Account", "खाता")}{" "}
             {user.driver_id || user.shipper_id
               ? `• ${user.driver_id || user.shipper_id}`
               : ""}
@@ -62,7 +64,7 @@ export default function SignInPage() {
           onClick={handleLogout}
           className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200"
         >
-          Log Out
+          {t("Log Out", "लग आउट")}
         </button>
       </div>
 

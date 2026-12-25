@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
+import { useLanguage } from "@/components/LanguageProvider";
 import SearchableStopInput from "@/components/SearchableStopInput";
 import type { CorridorCoordinates } from "@/lib/locations";
 
@@ -58,6 +59,7 @@ function localDateString(dayOffset = 0) {
 }
 
 export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
+  const { t } = useLanguage();
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [nodes, setNodes] = useState<string[]>([]);
   const [coordinates, setCoordinates] = useState<CorridorCoordinates>({});
@@ -168,28 +170,28 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   const visibleTrips = tripsByTab[tripTab];
 
   if (loading) {
-    return <p className="text-center text-slate-600 py-8">Loading driver data...</p>;
+    return <p className="text-center text-slate-600 py-8">{t("Loading driver data...", "चालकको विवरण लोड हुँदैछ...")}</p>;
   }
 
   if (drivers.length === 0) {
-    return <p className="text-center text-red-600 py-8">No drivers found.</p>;
+    return <p className="text-center text-red-600 py-8">{t("No drivers found.", "चालक भेटिएन।")}</p>;
   }
 
   return (
     <div data-theme="driver" className="max-w-7xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Driver Backhaul Dashboard</h2>
+        <h2 className="text-xl font-bold text-slate-900">{t("Driver Backhaul Dashboard", "चालकको फर्कने-यात्रा ड्यासबोर्ड")}</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Publish your planned route, then choose shipper loads that fit your trip and truck.
+          {t("Publish your planned route, then choose shipper loads that fit your trip and truck.", "आफ्नो योजनाबद्ध मार्ग प्रकाशित गर्नुहोस्, त्यसपछि यात्रा र ट्रकमा मिल्ने सामान छान्नुहोस्।")}
         </p>
         <p className="mt-1 text-xs text-slate-500" role="status" aria-live="polite">
           {liveUpdatesStatus === "connected"
-            ? "Live updates connected."
+            ? t("Live updates connected.", "लाइभ अपडेटहरू जोडिएका छन्।")
             : liveUpdatesStatus === "paused"
-              ? "Live updates paused while this tab is hidden."
+              ? t("Live updates paused while this tab is hidden.", "यो ट्याब लुकाइएको बेला लाइभ अपडेट रोकिएका छन्।")
               : liveUpdatesStatus === "connecting"
-                ? "Connecting to live updates..."
-                : "Reconnecting to live updates..."}
+                ? t("Connecting to live updates...", "लाइभ अपडेटमा जोडिँदैछ...")
+                : t("Reconnecting to live updates...", "लाइभ अपडेटमा पुनः जोडिँदैछ...")}
           {liveUpdatesMessage ? ` ${liveUpdatesMessage}` : ""}
         </p>
       </div>
@@ -201,10 +203,10 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
       )}
 
       <form onSubmit={publishTrip} className="p-4 bg-slate-50 border rounded-xl space-y-4">
-        <h3 className="font-bold text-slate-800">Publish a planned trip</h3>
+        <h3 className="font-bold text-slate-800">{t("Publish a planned trip", "योजनाबद्ध यात्रा प्रकाशित गर्नुहोस्")}</h3>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="driver-route-start" className="block text-sm font-medium text-slate-700 mb-1">Route starts at</label>
+            <label htmlFor="driver-route-start" className="block text-sm font-medium text-slate-700 mb-1">{t("Route starts at", "मार्ग सुरु हुने स्थान")}</label>
             <SearchableStopInput
               id="driver-route-start"
               listId="driver-route-start-options"
@@ -219,7 +221,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
             />
           </div>
           <div>
-            <label htmlFor="driver-route-end" className="block text-sm font-medium text-slate-700 mb-1">Route ends at</label>
+            <label htmlFor="driver-route-end" className="block text-sm font-medium text-slate-700 mb-1">{t("Route ends at", "मार्ग समाप्त हुने स्थान")}</label>
             <SearchableStopInput
               id="driver-route-end"
               listId="driver-route-end-options"
@@ -232,9 +234,9 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm font-medium text-slate-700">
-              Choose a hub on the map for the selected route point.
+              {t("Choose a hub on the map for the selected route point.", "छानिएको मार्ग बिन्दुका लागि नक्सामा केन्द्र छान्नुहोस्।")}
             </p>
-            <div className="inline-flex rounded-lg border border-slate-200 p-1" role="group" aria-label="Select route point">
+            <div className="inline-flex rounded-lg border border-slate-200 p-1" role="group" aria-label={t("Select route point", "मार्ग बिन्दु छान्नुहोस्")}>
               {(["start", "end"] as const).map((endpoint) => (
                 <button
                   key={endpoint}
@@ -247,7 +249,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                       : "text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  {endpoint} hub
+                  {endpoint === "start" ? t("Start hub", "सुरुवाती केन्द्र") : t("End hub", "अन्तिम केन्द्र")}
                 </button>
               ))}
             </div>
@@ -271,7 +273,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Departure date</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">{t("Departure date", "प्रस्थान मिति")}</label>
           <input
             type="date"
             value={departureDate}
@@ -286,17 +288,17 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
           disabled={savingTrip || !selectedDriverId || start === end}
           className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold rounded-lg transition"
         >
-          {savingTrip ? "Publishing trip..." : "Publish planned trip"}
+          {savingTrip ? t("Publishing trip...", "यात्रा प्रकाशित हुँदैछ...") : t("Publish planned trip", "योजनाबद्ध यात्रा प्रकाशित गर्नुहोस्")}
         </button>
       </form>
 
       <section className="space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Published trips</h3>
+            <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wide">{t("Published trips", "प्रकाशित यात्राहरू")}</h3>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Trip history">
+        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label={t("Trip history", "यात्रा इतिहास")}>
           {(["current", "past", "cancelled"] as const).map((tab) => (
             <button
               key={tab}
@@ -310,7 +312,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                   : "border-slate-200 text-slate-600 hover:bg-slate-50"
               }`}
             >
-              {tab} <span className="opacity-75">({tripsByTab[tab].length})</span>
+              {tab === "current" ? t("Current", "हालका") : tab === "past" ? t("Past", "विगतका") : t("Cancelled", "रद्द गरिएका")} <span className="opacity-75">({tripsByTab[tab].length})</span>
             </button>
           ))}
         </div>
@@ -335,19 +337,21 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                   <span className="font-semibold text-sm text-slate-900">
                     {trip.departure_date} · {trip.start} to {trip.end}
                   </span>
-                  <span className="text-xs font-semibold capitalize text-slate-600">{trip.status}</span>
+                  <span className="text-xs font-semibold capitalize text-slate-600">
+                    {trip.status === "planned" ? t("Planned", "योजनाबद्ध") : trip.status === "active" ? t("Active", "सञ्चालनमा") : trip.status === "completed" ? t("Completed", "सम्पन्न") : t("Cancelled", "रद्द")}
+                  </span>
                 </span>
                 <span className="mt-1 block text-xs text-slate-500">
-                  On truck: {trip.onboard_weight} kg · Reserved peak: {trip.booked_weight} / {trip.max_weight} kg
+                  {t("On truck", "ट्रकमा")}: {trip.onboard_weight} kg · {t("Reserved peak", "अधिकतम आरक्षित भार")}: {trip.booked_weight} / {trip.max_weight} kg
                 </span>
                 <span
                   className="mt-2 block h-2 overflow-hidden rounded-full bg-slate-200"
                   role="progressbar"
-                  aria-label="Truck weight capacity used"
+                  aria-label={t("Truck weight capacity used", "ट्रकको भार क्षमता प्रयोग")}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={fullness}
-                  aria-valuetext={`${trip.onboard_weight} of ${trip.max_weight} kg on truck`}
+                  aria-valuetext={t(`${trip.onboard_weight} of ${trip.max_weight} kg on truck`, `ट्रकमा ${trip.max_weight} केजीमध्ये ${trip.onboard_weight} केजी`)}
                 >
                   <span
                     className={`block h-full rounded-full transition-[width] duration-300 ${barColor}`}
@@ -355,17 +359,17 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
                   />
                 </span>
                 <span className="mt-2 block text-xs font-semibold text-emerald-800">
-                  View trip map and details →
+                  {t("View trip map and details →", "यात्राको नक्सा र विवरण हेर्नुहोस् →")}
                 </span>
               </Link>
             );
           }) : (
             <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">
               {tripTab === "current"
-                ? "No current or planned trips."
+                ? t("No current or planned trips.", "हालका वा योजनाबद्ध यात्रा छैनन्।")
                 : tripTab === "past"
-                  ? "No completed trips yet."
-                  : "No cancelled trips."}
+                  ? t("No completed trips yet.", "अहिलेसम्म कुनै यात्रा सम्पन्न भएको छैन।")
+                  : t("No cancelled trips.", "रद्द गरिएका यात्रा छैनन्।")}
             </p>
           )}
         </div>

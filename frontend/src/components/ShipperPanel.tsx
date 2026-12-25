@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
+import { useLanguage } from "@/components/LanguageProvider";
 import {
   nearestCorridorNodeByRoad,
   searchOpenStreetMapPlaces,
@@ -82,7 +83,26 @@ const SHIPMENT_CATEGORIES = [
   "Heavy metals",
   "Farming goods",
   "Industrial items",
+  "Food and beverages",
+  "Construction materials",
+  "Textiles and garments",
+  "Electronics and appliances",
+  "Furniture and household goods",
+  "Automotive parts",
 ];
+
+const SHIPMENT_CATEGORY_TRANSLATIONS: Record<string, string> = {
+  "Chemical goods": "रासायनिक सामान",
+  "Heavy metals": "भारी धातु",
+  "Farming goods": "कृषि सामग्री",
+  "Industrial items": "औद्योगिक सामान",
+  "Food and beverages": "खाद्य तथा पेय पदार्थ",
+  "Construction materials": "निर्माण सामग्री",
+  "Textiles and garments": "कपडा तथा पोशाक",
+  "Electronics and appliances": "इलेक्ट्रोनिक्स तथा उपकरण",
+  "Furniture and household goods": "फर्निचर तथा घरायसी सामान",
+  "Automotive parts": "सवारी साधनका पार्टपुर्जा",
+};
 
 function localDateString(dayOffset = 0) {
   const date = new Date();
@@ -133,6 +153,7 @@ function getCurrentDeviceLocation(): Promise<MapLocation> {
 }
 
 export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelProps) {
+  const { t } = useLanguage();
   const [nodes, setNodes] = useState<string[]>([]);
   const [coordinates, setCoordinates] = useState<CorridorCoordinates>({});
   const [requests, setRequests] = useState<TransportRequest[]>([]);
@@ -463,22 +484,22 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     <div data-theme="shipper" className="max-w-7xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
       <div>
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-xl font-bold text-slate-900">Request Backhaul Transport</h2>
+          <h2 className="text-xl font-bold text-slate-900">{t("Request Backhaul Transport", "फर्कने यात्रामा सामान पठाउनुहोस्")}</h2>
         </div>
-        <p className="text-xs text-slate-500">Shipper ID: {shipperId}</p>
+        <p className="text-xs text-slate-500">{t("Shipper ID", "सामान पठाउने आईडी")}: {shipperId}</p>
         <p className="mt-1 text-xs text-slate-500" role="status" aria-live="polite">
           {liveUpdatesStatus === "connected"
-            ? "Live updates connected."
+            ? t("Live updates connected.", "लाइभ अपडेटहरू जोडिएका छन्।")
             : liveUpdatesStatus === "paused"
-              ? "Live updates paused while this tab is hidden."
+              ? t("Live updates paused while this tab is hidden.", "यो ट्याब लुकाइएको बेला लाइभ अपडेट रोकिएका छन्।")
               : liveUpdatesStatus === "connecting"
-                ? "Connecting to live updates..."
-                : "Reconnecting to live updates..."}
+                ? t("Connecting to live updates...", "लाइभ अपडेटमा जोडिँदैछ...")
+                : t("Reconnecting to live updates...", "लाइभ अपडेटमा पुनः जोडिँदैछ...")}
           {liveUpdatesMessage ? ` ${liveUpdatesMessage}` : ""}
         </p>
       </div>
 
-      <section className="space-y-3" aria-label="Shipment route planner">
+      <section className="space-y-3" aria-label={t("Shipment route planner", "ढुवानी मार्ग योजना")}>
         <CorridorMap
           coordinates={coordinates}
           route={routePreview}
@@ -495,14 +516,14 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           onCorridorSelect={handleCorridorSelect}
         />
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-600" />Pickup/drop-off routes</span>
-          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-orange-500" />Off-road pins</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-600" />{t("Pickup/drop-off routes", "उठाउने/झार्ने मार्ग")}</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-orange-500" />{t("Off-road pins", "सडकबाहिरका स्थान")}</span>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {(["pickup", "dropoff"] as const).map((endpoint) => {
             const isPickup = endpoint === "pickup";
             const location = isPickup ? pickupLocation : dropoffLocation;
-            const title = isPickup ? "Pickup location" : "Drop-off location";
+            const title = isPickup ? t("Pickup location", "सामान उठाउने स्थान") : t("Drop-off location", "सामान झार्ने स्थान");
             const roadCorridor = roadCorridors[endpoint];
             const selectedCorridor = isPickup ? pickupCorridor : dropoffCorridor;
             return (
@@ -541,7 +562,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                         void searchLocation(endpoint);
                       }
                     }}
-                    placeholder={`Search ${title.toLowerCase()}`}
+                    placeholder={t(`Search ${title.toLowerCase()}`, `${isPickup ? "उठाउने स्थान" : "झार्ने स्थान"} खोज्नुहोस्`)}
                     className="min-w-0 flex-1 rounded-lg border p-2 text-sm text-slate-900"
                     autoComplete="off"
                   />
@@ -551,7 +572,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                     disabled={searching[endpoint]}
                     className="rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                   >
-                    {searching[endpoint] ? "Searching..." : "Search"}
+                    {searching[endpoint] ? t("Searching...", "खोज्दैछ...") : t("Search", "खोज्नुहोस्")}
                   </button>
                 </div>
                 <button
@@ -563,8 +584,8 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                   }`}
                 >
                   {selectionMode === endpoint
-                    ? "Click the map to place this point"
-                    : "Choose this point on the map"}
+                    ? t("Click the map to place this point", "यो स्थान राख्न नक्सामा क्लिक गर्नुहोस्")
+                    : t("Choose this point on the map", "यो स्थान नक्सामा छान्नुहोस्")}
                 </button>
                 <button
                   type="button"
@@ -572,7 +593,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                   disabled={locating[endpoint]}
                   className="ml-3 text-xs font-semibold text-slate-700 underline disabled:opacity-60"
                 >
-                  {locating[endpoint] ? "Getting location..." : "Use my location"}
+                  {locating[endpoint] ? t("Getting location...", "स्थान पत्ता लगाउँदैछ...") : t("Use my location", "मेरो स्थान प्रयोग गर्नुहोस्")}
                 </button>
                 {searchErrors[endpoint] && (
                   <p role="alert" className="text-xs text-amber-700">
@@ -596,22 +617,22 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                 )}
                 {location && (
                   <p className="line-clamp-2 text-xs text-slate-600">
-                    Selected: {location.label}
+                    {t("Selected", "छानिएको")}: {location.label}
                   </p>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs text-slate-600">
-                    {isPickup ? "Pickup" : "Drop-off"} corridor:{" "}
+                    {isPickup ? t("Pickup corridor", "उठाउने मार्ग केन्द्र") : t("Drop-off corridor", "झार्ने मार्ग केन्द्र")}:{" "}
                     <strong>
                       {selectedCorridor
                         ? `${selectedCorridor} (manual)`
                         : roadCorridor
                           ? `${roadCorridor.node} (${roadCorridor.distanceKm.toFixed(1)} km by road)`
                           : !location
-                            ? "select a location"
+                            ? t("select a location", "स्थान छान्नुहोस्")
                           : roadCorridorError
-                            ? "road lookup failed"
-                            : "finding nearest road hub..."}
+                            ? t("road lookup failed", "सडक खोज्न सकिएन")
+                            : t("finding nearest road hub...", "नजिकको सडक केन्द्र खोजिँदैछ...")}
                     </strong>
                   </p>
                   <button
@@ -627,7 +648,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                     }
                     className="text-xs font-semibold text-slate-700 underline"
                   >
-                    Choose on map
+                    {t("Choose on map", "नक्सामा छान्नुहोस्")}
                   </button>
                   {selectedCorridor && (
                     <button
@@ -644,7 +665,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                       }
                       className="text-xs font-semibold text-slate-500 underline"
                     >
-                      Use nearest
+                      {t("Use nearest", "नजिकको प्रयोग गर्नुहोस्")}
                     </button>
                   )}
                 </div>
@@ -656,16 +677,16 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
 
       {blockedEdge && (
         <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-          Simulated roadblock: <strong>{blockedEdge[0]} ↔ {blockedEdge[1]}</strong>
+          {t("Simulated roadblock", "नमुना सडक अवरोध")}: <strong>{blockedEdge[0]} ↔ {blockedEdge[1]}</strong>
         </div>
       )}
 
       <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
         <summary className="cursor-pointer text-xs font-semibold text-slate-600">
-          Demo controls
+          {t("Demo controls", "डेमो नियन्त्रण")}
         </summary>
         <p className="mt-2 text-xs text-slate-500">
-          Simulate a blocked road for demonstration only. This does not report live traffic.
+          {t("Simulate a blocked road for demonstration only. This does not report live traffic.", "डेमोका लागि मात्र सडक अवरोध देखाउनुहोस्। यसले वास्तविक ट्राफिकको जानकारी दिँदैन।")}
         </p>
         <button
           type="button"
@@ -674,7 +695,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
             blockedEdge ? "bg-emerald-600 hover:bg-emerald-700" : "bg-red-600 hover:bg-red-700"
           }`}
         >
-          {blockedEdge ? "Clear simulated roadblock" : "Simulate roadblock"}
+          {blockedEdge ? t("Clear simulated roadblock", "नमुना सडक अवरोध हटाउनुहोस्") : t("Simulate roadblock", "नमुना सडक अवरोध देखाउनुहोस्")}
         </button>
       </details>
 
@@ -687,7 +708,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Load weight (kg)</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">{t("Load weight (kg)", "सामानको तौल (केजी)")}</label>
             <input
               type="number"
               value={weight}
@@ -699,34 +720,36 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Package category</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">{t("Package category", "सामानको प्रकार")}</label>
             <select
               value={category}
               onChange={(event) => setCategory(event.target.value)}
               className="w-full p-2 border rounded-lg text-slate-900"
             >
               {SHIPMENT_CATEGORIES.map((shipmentCategory) => (
-                <option key={shipmentCategory} value={shipmentCategory}>{shipmentCategory}</option>
+                <option key={shipmentCategory} value={shipmentCategory}>
+                  {t(shipmentCategory, SHIPMENT_CATEGORY_TRANSLATIONS[shipmentCategory])}
+                </option>
               ))}
             </select>
           </div>
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Item description</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">{t("Item description", "सामानको विवरण")}</label>
           <input
             type="text"
             value={itemDescription}
             onChange={(event) => setItemDescription(event.target.value)}
             maxLength={120}
-            placeholder="Describe the item being shipped"
+            placeholder={t("Describe the item being shipped", "पठाइने सामानको विवरण लेख्नुहोस्")}
             className="w-full p-2 border rounded-lg text-slate-900"
             required
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Planned travel date</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">{t("Planned travel date", "योजनाबद्ध यात्रा मिति")}</label>
           <input
             type="date"
             value={departureDate}
@@ -742,18 +765,18 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           disabled={loading || nodes.length === 0 || !pickupLocation || !dropoffLocation}
           className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold rounded-lg transition"
         >
-          {loading ? "Posting request..." : "Post Transport Request"}
+          {loading ? t("Posting request...", "अनुरोध पठाउँदैछ...") : t("Post Transport Request", "ढुवानी अनुरोध पठाउनुहोस्")}
         </button>
       </form>
 
       <section className="space-y-3">
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-sm font-bold uppercase tracking-wide text-slate-700">
-            Your shipment requests ({requests.length})
+            {t("Your shipment requests", "तपाईंका ढुवानी अनुरोधहरू")} ({requests.length})
           </h3>
-          {loadingRequests && <p className="shrink-0 text-xs text-slate-500">Loading...</p>}
+          {loadingRequests && <p className="shrink-0 text-xs text-slate-500">{t("Loading...", "लोड हुँदैछ...")}</p>}
         </div>
-        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Shipment history">
+        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label={t("Shipment history", "ढुवानी इतिहास")}>
           {(["current", "past", "cancelled"] as const).map((tab) => (
             <button
               key={tab}
@@ -767,7 +790,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                   : "border-slate-200 text-slate-600 hover:bg-slate-50"
               }`}
             >
-              {tab} <span className="opacity-75">({requestsByTab[tab].length})</span>
+              {tab === "current" ? t("Current", "हालका") : tab === "past" ? t("Past", "विगतका") : t("Cancelled", "रद्द गरिएका")} <span className="opacity-75">({requestsByTab[tab].length})</span>
             </button>
           ))}
         </div>
@@ -787,30 +810,30 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                 </p>
                 <p className="text-xs capitalize text-slate-500">
                   {request.status === "accepted"
-                    ? `Assigned to ${request.assigned_driver_id || "driver"} · awaiting pickup`
+                    ? t(`Assigned to ${request.assigned_driver_id || "driver"} · awaiting pickup`, `${request.assigned_driver_id || "चालक"} लाई तोकियो · उठाउन बाँकी`)
                     : request.status === "in_transit"
-                      ? "Picked up · in transit"
+                      ? t("Picked up · in transit", "उठाइयो · बाटोमा")
                         : request.status === "pending" && request.waiting_offers.length > 0
-                          ? `Driver offers received (${request.waiting_offers.length})`
-                        : request.status.replace("_", " ")}
+                          ? t(`Driver offers received (${request.waiting_offers.length})`, `चालकका प्रस्तावहरू प्राप्त भए (${request.waiting_offers.length})`)
+                        : request.status === "pending" ? t("Pending", "प्रतीक्षामा") : request.status === "delivered" ? t("Delivered", "पुगाइयो") : t("Cancelled", "रद्द")}
                 </p>
                 {request.status === "pending" && request.waiting_offers.length > 0 && (
                   <p className="text-xs text-slate-600">
-                    Offers from {request.waiting_offers.map((offer) => offer.driver_id).join(", ")}
+                    {t("Offers from", "प्रस्तावक चालकहरू")}: {request.waiting_offers.map((offer) => offer.driver_id).join(", ")}
                   </p>
                 )}
                 <span className="mt-1 block text-xs font-semibold text-emerald-800">
-                  View shipment map and details →
+                  {t("View shipment map and details →", "ढुवानीको नक्सा र विवरण हेर्नुहोस् →")}
                 </span>
             </Link>
           ))}
           {!loadingRequests && visibleRequests.length === 0 && (
             <p className="text-sm text-slate-500">
               {shipmentTab === "current"
-                ? "No current shipments."
+                ? t("No current shipments.", "हाल कुनै ढुवानी छैन।")
                 : shipmentTab === "past"
-                  ? "No delivered shipments yet."
-                  : "No cancelled shipments."}
+                  ? t("No delivered shipments yet.", "अहिलेसम्म कुनै ढुवानी पुगेको छैन।")
+                  : t("No cancelled shipments.", "रद्द गरिएका ढुवानी छैनन्।")}
             </p>
           )}
         </div>
@@ -820,8 +843,8 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
         <section className="p-4 bg-slate-50 border rounded-xl space-y-3">
           <div className="text-sm text-slate-800">
             <p className={`font-semibold ${result.request.status === "pending" ? "text-amber-700" : "text-emerald-700"}`}>
-              Request {result.request.request_id}: {result.request.status.replace("_", " ")}
-              {result.assigned_trip ? ` · Driver ${result.assigned_trip.driver_id}` : ""}
+              {t("Request", "अनुरोध")} {result.request.request_id}: {result.request.status === "pending" ? t("Pending", "प्रतीक्षामा") : result.request.status === "accepted" ? t("Accepted", "स्वीकृत") : result.request.status === "in_transit" ? t("In transit", "बाटोमा") : result.request.status === "delivered" ? t("Delivered", "पुगाइयो") : t("Cancelled", "रद्द")}
+              {result.assigned_trip ? ` · ${t("Driver", "चालक")} ${result.assigned_trip.driver_id}` : ""}
             </p>
             <p className="mt-1">
               {result.request.start_location?.label || result.request.start} →{" "}
@@ -829,32 +852,32 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
               {result.request.departure_date}
             </p>
             <p className="mt-1 text-xs text-slate-600">
-              Corridor: {result.request.start} → {result.request.end}
+              {t("Corridor", "मार्ग")}: {result.request.start} → {result.request.end}
             </p>
             {result.request.status === "pending" && (
               <p className="mt-1 text-xs text-slate-600">
                 {result.waiting_offers.length > 0
-                  ? `Offers received from ${result.waiting_offers.map((offer) => offer.driver_id).join(", ")}. Choose one to assign the shipment.`
-                  : "The request is available to eligible drivers. Waiting for offers."}
+                  ? t(`Offers received from ${result.waiting_offers.map((offer) => offer.driver_id).join(", ")}. Choose one to assign the shipment.`, `${result.waiting_offers.map((offer) => offer.driver_id).join(", ")} बाट प्रस्ताव प्राप्त भयो। ढुवानी तोक्न एउटा छान्नुहोस्।`)
+                  : t("The request is available to eligible drivers. Waiting for offers.", "यो अनुरोध योग्य चालकहरूका लागि उपलब्ध छ। प्रस्तावको प्रतीक्षामा।")}
               </p>
             )}
           </div>
           {result.request.status === "pending" && result.waiting_offers.length === 0 && (
             <p className="text-xs text-slate-600">
-              No drivers have offered yet. The shipment remains visible to eligible drivers.
+              {t("No drivers have offered yet. The shipment remains visible to eligible drivers.", "अहिलेसम्म कुनै चालकले प्रस्ताव पठाएको छैन। यो ढुवानी योग्य चालकहरूलाई देखिइरहन्छ।")}
             </p>
           )}
           <details className="rounded-lg border border-slate-200 bg-white px-3 py-2">
             <summary className="cursor-pointer text-xs font-semibold text-slate-600">
               {result.request.status === "pending"
-                ? "Review driver offers / route details"
-                : "Route and matching details"}
+                ? t("Review driver offers / route details", "चालकका प्रस्ताव / मार्ग विवरण हेर्नुहोस्")
+                : t("Route and matching details", "मार्ग र मिलान विवरण")}
             </summary>
             <div className="mt-3 space-y-3">
               {result.request.status === "pending" && result.waiting_offers.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                    Driver offers ({result.waiting_offers.length})
+                    {t("Driver offers", "चालकका प्रस्तावहरू")} ({result.waiting_offers.length})
                   </h3>
                   {result.waiting_offers.map((offer) => (
                     <div
@@ -864,12 +887,12 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-slate-900">{offer.driver_id} · {offer.departure_date}</span>
                         <span className={offer.can_select ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
-                          {offer.can_select ? "Waiting for shipper selection" : "No longer eligible"}
+                          {offer.can_select ? t("Waiting for shipper selection", "सामान पठाउनेको छनोटको प्रतीक्षामा") : t("No longer eligible", "अब योग्य छैन")}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-slate-600">{offer.route.join(" → ")}</p>
                       <p className="mt-1 text-xs text-slate-600">
-                        {offer.request_capacity} kg available on this load&apos;s route segment
+                        {offer.request_capacity} kg {t("available on this load's route segment", "यो सामानको मार्गमा उपलब्ध")}
                       </p>
                       {offer.can_select && (
                         <button
@@ -878,7 +901,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
                           disabled={selectingDriver}
                           className="mt-2 rounded-lg border border-emerald-700 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
                         >
-                          {selectingDriver ? "Assigning..." : "Select this driver"}
+                          {selectingDriver ? t("Assigning...", "तोकिँदैछ...") : t("Select this driver", "यो चालक छान्नुहोस्")}
                         </button>
                       )}
                     </div>
@@ -887,12 +910,12 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
               )}
               {result.assigned_trip && (
                 <p className="text-xs text-slate-600">
-                  Assigned trip route: {result.assigned_trip.route.join(" → ")}
+                  {t("Assigned trip route", "तोकिएको यात्राको मार्ग")}: {result.assigned_trip.route.join(" → ")}
                 </p>
               )}
               <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
                 <span className="text-xs font-semibold text-slate-700">
-                  Route and red access legs are shown on the map above.
+                  {t("Route and red access legs are shown on the map above.", "मार्ग र रातो पहुँच मार्गहरू माथिको नक्सामा देखाइएका छन्।")}
                 </span>
               </div>
             </div>

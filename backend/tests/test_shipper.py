@@ -12,6 +12,12 @@ class ShipperSchemaTests(unittest.TestCase):
             "Heavy metals",
             "Farming goods",
             "Industrial items",
+            "Food and beverages",
+            "Construction materials",
+            "Textiles and garments",
+            "Electronics and appliances",
+            "Furniture and household goods",
+            "Automotive parts",
         ]
 
         for category in categories:
@@ -27,13 +33,22 @@ class ShipperSchemaTests(unittest.TestCase):
                 )
                 self.assertEqual(request.category, category)
 
+                match_request = ShipperMatchRequest(
+                    weight=250,
+                    category=category,
+                    item_description="A shipment item",
+                    start="Malekhu",
+                    end="Kalimati",
+                )
+                self.assertEqual(match_request.category, category)
+
     def test_rejects_unapproved_category_and_missing_item_description(self):
         with self.assertRaises(ValidationError):
             TransportRequestCreate(
                 start="Malekhu",
                 end="Kalimati",
                 weight=250,
-                category="Food and beverages",
+                category="Other",
                 item_description="Item",
                 departure_date="2026-12-25",
             )

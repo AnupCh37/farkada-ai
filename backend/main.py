@@ -70,6 +70,12 @@ class ShipperMatchRequest(BaseModel):
         "Heavy metals",
         "Farming goods",
         "Industrial items",
+        "Food and beverages",
+        "Construction materials",
+        "Textiles and garments",
+        "Electronics and appliances",
+        "Furniture and household goods",
+        "Automotive parts",
     ]
     item_description: str = Field(min_length=1, max_length=120)
     start: str
@@ -132,6 +138,12 @@ class TransportRequestCreate(BaseModel):
         "Heavy metals",
         "Farming goods",
         "Industrial items",
+        "Food and beverages",
+        "Construction materials",
+        "Textiles and garments",
+        "Electronics and appliances",
+        "Furniture and household goods",
+        "Automotive parts",
     ]
     item_description: str = Field(min_length=1, max_length=120)
     departure_date: date

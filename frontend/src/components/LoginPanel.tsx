@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { useLanguage } from "@/components/LanguageProvider";
 
 export interface AuthUser {
   email: string;
@@ -16,6 +17,7 @@ interface LoginPanelProps {
 }
 
 export default function LoginPanel({ onLogin }: LoginPanelProps) {
+  const { t } = useLanguage();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -33,7 +35,7 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
       localStorage.setItem("farkada_user", JSON.stringify(data.user));
       onLogin(data.user, data.access_token);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      setError(err instanceof Error ? err.message : t("Login failed", "लगइन असफल भयो"));
     } finally {
       setLoading(false);
     }
@@ -48,7 +50,7 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
     <div className="max-w-md mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
       <div className="text-center space-y-1">
         <h1 className="text-2xl font-bold text-slate-900">Farkada AI</h1>
-        <p className="text-sm text-slate-600">Sign in to access your logistics dashboard</p>
+        <p className="text-sm text-slate-600">{t("Sign in to access your logistics dashboard", "आफ्नो ढुवानी ड्यासबोर्डमा जान साइन इन गर्नुहोस्")}</p>
       </div>
 
       {error && (
@@ -59,7 +61,7 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">{t("Email", "इमेल")}</label>
           <input
             type="email"
             value={email}
@@ -70,7 +72,7 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">{t("Password", "पासवर्ड")}</label>
           <input
             type="password"
             value={password}
@@ -85,7 +87,7 @@ export default function LoginPanel({ onLogin }: LoginPanelProps) {
           disabled={loading}
           className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg transition"
         >
-          {loading ? "Signing in..." : "Sign In"}
+          {loading ? t("Signing in...", "साइन इन हुँदैछ...") : t("Sign In", "साइन इन")}
         </button>
       </form>
 

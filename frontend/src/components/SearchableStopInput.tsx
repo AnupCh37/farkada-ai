@@ -1,3 +1,5 @@
+import { useLanguage } from "@/components/LanguageProvider";
+
 interface SearchableStopInputProps {
   id: string;
   listId: string;
@@ -17,6 +19,7 @@ export default function SearchableStopInput({
   value,
   onChange,
 }: SearchableStopInputProps) {
+  const { t } = useLanguage();
   const pattern = stops.map(escapePatternValue).join("|");
 
   return (
@@ -28,7 +31,7 @@ export default function SearchableStopInput({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         pattern={pattern || undefined}
-        title="Choose a stop from the suggestions."
+        title={t("Choose a stop from the suggestions.", "सुझावमध्येबाट एउटा स्थान छान्नुहोस्।")}
         autoComplete="off"
         className="w-full p-2 border rounded-lg text-slate-900"
         required

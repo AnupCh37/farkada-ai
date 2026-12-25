@@ -5,9 +5,11 @@ import Link from "next/link";
 import { ArrowRight, Sprout, Truck } from "lucide-react";
 import DriverPanel from "@/components/DriverPanel";
 import ShipperPanel from "@/components/ShipperPanel";
+import { useLanguage } from "@/components/LanguageProvider";
 import type { AuthUser } from "@/components/LoginPanel";
 
 export default function Home() {
+  const { t } = useLanguage();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checking, setChecking] = useState(true);
 
@@ -41,7 +43,7 @@ export default function Home() {
           <div>
             <p className="text-sm font-bold text-slate-900">{user.name}</p>
             <p className="text-xs capitalize text-slate-500">
-              {user.role} Account{" "}
+              {t(user.role === "driver" ? "Driver" : "Shipper", user.role === "driver" ? "चालक" : "सामान पठाउने")} {t("Account", "खाता")}{" "}
               {user.driver_id || user.shipper_id
                 ? `• ${user.driver_id || user.shipper_id}`
                 : ""}
@@ -51,7 +53,7 @@ export default function Home() {
             onClick={handleLogout}
             className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200"
           >
-            Log Out
+            {t("Log Out", "लग आउट")}
           </button>
         </div>
 
@@ -75,7 +77,7 @@ export default function Home() {
           href="/sign-in"
           className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white hover:text-emerald-700"
         >
-          Sign in
+          {t("Sign in", "साइन इन")}
         </Link>
       </header>
 
@@ -83,32 +85,34 @@ export default function Home() {
         <div className="max-w-xl">
           <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-800">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Smarter trips. Stronger connections.
+            {t("Smarter trips. Stronger connections.", "स्मार्ट यात्रा। बलियो सम्बन्ध।")}
           </span>
           <h1 className="mt-6 text-4xl font-bold leading-tight tracking-tight text-slate-950 sm:text-5xl lg:text-6xl">
-            Every journey carries{" "}
-            <span className="text-emerald-700">more.</span>
+            {t("Every journey carries", "हरेक यात्राले")}{" "}
+            <span className="text-emerald-700">{t("more.", "अझ धेरै बोक्छ।")}</span>
           </h1>
           <p className="mt-6 text-lg leading-8 text-slate-600">
-            Connect Shippers with drivers heading their way. Make better use of
-            every trip and get goods moving with Farkada AI.
+            {t(
+              "Connect Shippers with drivers heading their way. Make better use of every trip and get goods moving with Farkada AI.",
+              "फर्कँदै गरेका चालकहरूसँग सामान पठाउनेहरूलाई जोड्नुहोस्। हरेक यात्राको राम्रो उपयोग गर्दै फर्कदा एआईसँग सामान ओसारपसार गर्नुहोस्।",
+            )}
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row">
             <Link
               href="/register"
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
             >
-              Create an account <ArrowRight size={17} aria-hidden="true" />
+              {t("Create an account", "खाता खोल्नुहोस्")} <ArrowRight size={17} aria-hidden="true" />
             </Link>
             <Link
               href="/sign-in"
               className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-6 py-3.5 text-sm font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-50"
             >
-              Sign in
+              {t("Sign in", "साइन इन")}
             </Link>
           </div>
           <p className="mt-5 text-sm text-slate-500">
-            For drivers and Shippers moving goods across Nepal.
+            {t("For drivers and Shippers moving goods across Nepal.", "नेपालभर सामान ओसार्ने चालक र सामान पठाउनेहरूका लागि।")}
           </p>
         </div>
 
@@ -117,8 +121,8 @@ export default function Home() {
           <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-200/70 sm:p-8">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-sm font-semibold text-slate-500">One shared road</p>
-                <h2 className="mt-1 text-xl font-bold text-slate-900">A better way forward</h2>
+                <p className="text-sm font-semibold text-slate-500">{t("One shared road", "साझा बाटो")}</p>
+                <h2 className="mt-1 text-xl font-bold text-slate-900">{t("A better way forward", "अगाडि बढ्ने राम्रो बाटो")}</h2>
               </div>
               <span className="rounded-xl bg-emerald-50 p-3 text-emerald-700">
                 <Sprout size={23} aria-hidden="true" />
@@ -134,27 +138,27 @@ export default function Home() {
                 <span className="role-icon mb-3 inline-flex rounded-lg p-2">
                   <Truck size={19} aria-hidden="true" />
                 </span>
-                <p className="role-title font-semibold">For drivers</p>
-                <p className="mt-1 text-sm leading-5 text-slate-600">Put spare capacity to work.</p>
+                <p className="role-title font-semibold">{t("For drivers", "चालकका लागि")}</p>
+                <p className="mt-1 text-sm leading-5 text-slate-600">{t("Put spare capacity to work.", "खाली क्षमताको उपयोग गर्नुहोस्।")}</p>
               </div>
               <div className="theme-shipper-role role-card rounded-2xl p-4">
                 <span className="role-icon mb-3 inline-flex rounded-lg p-2">
                   <Sprout size={19} aria-hidden="true" />
                 </span>
-                <p className="role-title font-semibold">For Shippers</p>
-                <p className="mt-1 text-sm leading-5 text-slate-600">Find a ride for your goods.</p>
+                <p className="role-title font-semibold">{t("For Shippers", "सामान पठाउनेका लागि")}</p>
+                <p className="mt-1 text-sm leading-5 text-slate-600">{t("Find a ride for your goods.", "तपाईंको सामानका लागि यातायात खोज्नुहोस्।")}</p>
               </div>
             </div>
             <p className="mt-5 rounded-xl border border-slate-100 bg-white px-4 py-3 text-sm text-slate-600">
-              Connecting the right load with the right journey.
+              {t("Connecting the right load with the right journey.", "सही सामानलाई सही यात्रासँग जोड्दै।")}
             </p>
           </div>
         </div>
       </section>
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between lg:px-8">
-          <span>Farkada AI · Better journeys for everyone.</span>
-          <span>Built for Nepal&apos;s roads and communities.</span>
+          <span>{t("Farkada AI · Better journeys for everyone.", "फर्कदा एआई · सबैका लागि सहज यात्रा।")}</span>
+          <span>{t("Built for Nepal&apos;s roads and communities.", "नेपालका सडक र समुदायका लागि निर्मित।")}</span>
         </div>
       </footer>
     </main>

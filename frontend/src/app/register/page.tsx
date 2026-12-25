@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Sprout, Truck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useLanguage } from "@/components/LanguageProvider";
 
 type AccountType = "driver" | "shipper";
 
@@ -12,6 +13,7 @@ const fieldClassName =
   "w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
 
 export default function RegisterPage() {
+  const { t } = useLanguage();
   const router = useRouter();
   const [accountType, setAccountType] = useState<AccountType>("driver");
   const [error, setError] = useState("");
@@ -24,7 +26,7 @@ export default function RegisterPage() {
     const password = String(formData.get("password") || "");
     const passwordConfirmation = String(formData.get("passwordConfirmation") || "");
     if (password !== passwordConfirmation) {
-      setError("Passwords do not match.");
+      setError(t("Passwords do not match.", "पासवर्डहरू मेल खाँदैनन्।"));
       return;
     }
 
@@ -69,12 +71,12 @@ export default function RegisterPage() {
 
         <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           <div className="mb-7">
-            <p className="text-sm font-semibold text-emerald-700">Join the Farkada network</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">Create your account</h1>
-            <p className="mt-2 text-sm text-slate-600">Choose how you want to use Farkada AI.</p>
+            <p className="text-sm font-semibold text-emerald-700">{t("Join the Farkada network", "फर्कदा नेटवर्कमा जोडिनुहोस्")}</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">{t("Create your account", "आफ्नो खाता खोल्नुहोस्")}</h1>
+            <p className="mt-2 text-sm text-slate-600">{t("Choose how you want to use Farkada AI.", "तपाईं फर्कदा एआई कसरी प्रयोग गर्न चाहनुहुन्छ छान्नुहोस्।")}</p>
           </div>
 
-          <div className="mb-7 grid grid-cols-2 gap-3" role="group" aria-label="Choose account type">
+          <div className="mb-7 grid grid-cols-2 gap-3" role="group" aria-label={t("Choose account type", "खाताको प्रकार छान्नुहोस्")}>
             <button
               type="button"
               aria-pressed={accountType === "driver"}
@@ -92,8 +94,8 @@ export default function RegisterPage() {
                 <Truck size={20} aria-hidden="true" />
               </span>
               <span>
-                <span className="role-title block text-sm font-semibold">Driver</span>
-                <span className="block text-xs text-slate-500">Offer transport</span>
+                <span className="role-title block text-sm font-semibold">{t("Driver", "चालक")}</span>
+                <span className="block text-xs text-slate-500">{t("Offer transport", "यातायात सेवा दिनुहोस्")}</span>
               </span>
             </button>
             <button
@@ -113,8 +115,8 @@ export default function RegisterPage() {
                 <Sprout size={20} aria-hidden="true" />
               </span>
               <span>
-                <span className="role-title block text-sm font-semibold">Shipper</span>
-                <span className="block text-xs text-slate-500">Ship your goods</span>
+                <span className="role-title block text-sm font-semibold">{t("Shipper", "सामान पठाउने")}</span>
+                <span className="block text-xs text-slate-500">{t("Ship your goods", "आफ्नो सामान पठाउनुहोस्")}</span>
               </span>
             </button>
           </div>
@@ -127,46 +129,46 @@ export default function RegisterPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label htmlFor="name" className="mb-1.5 block text-sm font-medium text-slate-700">Name</label>
-              <input id="name" name="name" type="text" autoComplete="name" placeholder="Your full name" className={fieldClassName} required />
+              <label htmlFor="name" className="mb-1.5 block text-sm font-medium text-slate-700">{t("Name", "नाम")}</label>
+              <input id="name" name="name" type="text" autoComplete="name" placeholder={t("Your full name", "तपाईंको पूरा नाम")} className={fieldClassName} required />
             </div>
             <div>
-              <label htmlFor="phone" className="mb-1.5 block text-sm font-medium text-slate-700">Phone number</label>
+              <label htmlFor="phone" className="mb-1.5 block text-sm font-medium text-slate-700">{t("Phone number", "फोन नम्बर")}</label>
               <input id="phone" name="phone" type="tel" autoComplete="tel" placeholder="98XXXXXXXX" className={fieldClassName} required />
             </div>
             <div>
-              <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-slate-700">Email</label>
+              <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-slate-700">{t("Email", "इमेल")}</label>
               <input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" className={fieldClassName} required />
             </div>
             <div>
-              <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-700">Password</label>
+              <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-700">{t("Password", "पासवर्ड")}</label>
               <input id="password" name="password" type="password" autoComplete="new-password" minLength={8} className={fieldClassName} required />
             </div>
             <div>
-              <label htmlFor="passwordConfirmation" className="mb-1.5 block text-sm font-medium text-slate-700">Confirm password</label>
+              <label htmlFor="passwordConfirmation" className="mb-1.5 block text-sm font-medium text-slate-700">{t("Confirm password", "पासवर्ड पुष्टि गर्नुहोस्")}</label>
               <input id="passwordConfirmation" name="passwordConfirmation" type="password" autoComplete="new-password" minLength={8} className={fieldClassName} required />
             </div>
 
             {accountType === "driver" && (
               <>
                 <div>
-                  <label htmlFor="vehicleId" className="mb-1.5 block text-sm font-medium text-slate-700">Vehicle ID (number plate)</label>
+                  <label htmlFor="vehicleId" className="mb-1.5 block text-sm font-medium text-slate-700">{t("Vehicle ID (number plate)", "सवारी साधनको नम्बर प्लेट")}</label>
                   <input id="vehicleId" name="vehicleId" type="text" placeholder="e.g. BA 2 KHA 1234" className={fieldClassName} required />
                 </div>
                 <div>
-                  <label htmlFor="loadLimit" className="mb-1.5 block text-sm font-medium text-slate-700">Vehicle load limit (kg)</label>
+                  <label htmlFor="loadLimit" className="mb-1.5 block text-sm font-medium text-slate-700">{t("Vehicle load limit (kg)", "सवारी साधनको भार क्षमता (केजी)")}</label>
                   <input id="loadLimit" name="loadLimit" type="number" min="1" step="1" placeholder="e.g. 5000" className={fieldClassName} required />
                 </div>
                 <div>
-                  <label htmlFor="license" className="mb-1.5 block text-sm font-medium text-slate-700">License number</label>
-                  <input id="license" name="license" type="text" placeholder="Your driving license number" className={fieldClassName} required />
+                  <label htmlFor="license" className="mb-1.5 block text-sm font-medium text-slate-700">{t("License number", "चालक अनुमतिपत्र नम्बर")}</label>
+                  <input id="license" name="license" type="text" placeholder={t("Your driving license number", "तपाईंको चालक अनुमतिपत्र नम्बर")} className={fieldClassName} required />
                 </div>
               </>
             )}
 
             <div>
-              <label htmlFor="pan" className="mb-1.5 block text-sm font-medium text-slate-700">PAN number</label>
-              <input id="pan" name="pan" type="text" placeholder="Your PAN number" className={fieldClassName} required />
+              <label htmlFor="pan" className="mb-1.5 block text-sm font-medium text-slate-700">{t("PAN number", "प्यान नम्बर")}</label>
+              <input id="pan" name="pan" type="text" placeholder={t("Your PAN number", "तपाईंको प्यान नम्बर")} className={fieldClassName} required />
             </div>
 
             <button
@@ -174,19 +176,23 @@ export default function RegisterPage() {
               disabled={loading}
               className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
             >
-              {loading ? "Creating account..." : `Create ${accountType} account`}
+              {loading
+                ? t("Creating account...", "खाता बनाउँदैछ...")
+                : accountType === "driver"
+                  ? t("Create driver account", "चालक खाता खोल्नुहोस्")
+                  : t("Create shipper account", "सामान पठाउने खाता खोल्नुहोस्")}
             </button>
           </form>
 
           <p className="mt-6 text-center text-sm text-slate-600">
-            Already have an account?{" "}
+            {t("Already have an account?", "पहिले नै खाता छ?")}{" "}
             <Link href="/sign-in" className="font-semibold text-emerald-700 hover:text-emerald-800">
-              Sign in
+              {t("Sign in", "साइन इन")}
             </Link>
           </p>
         </section>
         <p className="mt-5 text-center text-xs text-slate-500">
-          Your registration details are saved with your account.
+          {t("Your registration details are saved with your account.", "तपाईंको दर्ता विवरण खातामा सुरक्षित गरिन्छ।")}
         </p>
       </div>
     </main>

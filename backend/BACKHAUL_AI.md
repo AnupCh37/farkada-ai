@@ -20,6 +20,8 @@ the project's Nepal road graph and trains separate random-forest regressors
 for match fit, travel hours, and weekly lane demand. Use `--rows` to generate a
 different dataset size. The reported holdout errors measure agreement with the
 synthetic formulas only; they are not real-world model accuracy.
+The six additional shipment categories reuse the closest existing synthetic
+category code; they are not separately represented in the training data.
 
 The CSV and model are generated artifacts. Rerun the trainer after changing
 feature definitions or the road graph; the API reports an error if its model

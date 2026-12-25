@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
 import type { TrackingPoint } from "@/components/TripProgressMap";
+import { useLanguage } from "@/components/LanguageProvider";
 
 const TripProgressMap = dynamic(() => import("@/components/TripProgressMap"), {
   ssr: false,
@@ -115,12 +116,12 @@ interface TrackingDetailProps {
   id: string;
 }
 
-const SHIPMENT_STATUS_LABELS: Record<ShipmentStatus, string> = {
-  pending: "Waiting for a driver",
-  accepted: "Accepted · waiting for pickup",
-  in_transit: "Picked up · on the way",
-  delivered: "Delivered",
-  cancelled: "Cancelled",
+const SHIPMENT_STATUS_LABELS: Record<ShipmentStatus, [string, string]> = {
+  pending: ["Waiting for a driver", "चालकको प्रतीक्षामा"],
+  accepted: ["Accepted · waiting for pickup", "स्वीकृत · उठाउन बाँकी"],
+  in_transit: ["Picked up · on the way", "उठाइयो · बाटोमा"],
+  delivered: ["Delivered", "पुगाइयो"],
+  cancelled: ["Cancelled", "रद्द गरियो"],
 };
 
 const SHIPMENT_STATUS_COLORS: Record<ShipmentStatus, string> = {
@@ -142,6 +143,7 @@ function locationErrorMessage(error: GeolocationPositionError) {
 }
 
 export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
+  const { t } = useLanguage();
   const [user, setUser] = useState<TrackingUser | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [data, setData] = useState<TrackingData | null>(null);
@@ -188,9 +190,9 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
 
   async function updateTripStatus(action: TripAction) {
     const confirmations: Record<TripAction, string> = {
-      start: "Start this trip? You can mark each shipment picked up and delivered from this page.",
-      complete: "Complete this trip? All assigned shipments must be delivered first.",
-      cancel: "Cancel this planned trip? Accepted shipments will return to pending.",
+      start: t("Start this trip? You can mark each shipment picked up and delivered from this page.", "यो यात्रा सुरु गर्ने? यस पृष्ठबाट प्रत्येक सामान उठाएको र पुर्‍याएको चिन्ह लगाउन सकिन्छ।"),
+      complete: t("Complete this trip? All assigned shipments must be delivered first.", "यो यात्रा पूरा गर्ने? पहिले सबै तोकिएका सामान पुर्‍याउनुपर्छ।"),
+      cancel: t("Cancel this planned trip? Accepted shipments will return to pending.", "यो योजनाबद्ध यात्रा रद्द गर्ने? स्वीकृत सामानका अनुरोधहरू फेरि प्रतीक्षामा जानेछन्।"),
     };
     if (!window.confirm(confirmations[action])) return;
 
@@ -202,7 +204,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
       });
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Could not ${action} trip.`);
+      setError(cause instanceof Error ? cause.message : t(`Could not ${action} trip.`, "यात्रा अद्यावधिक गर्न सकिएन।"));
     } finally {
       setTripActionPending(false);
     }
@@ -219,14 +221,14 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
       await refresh();
     } catch (cause) {
       const actionLabel = action === "accept" ? "send offer" : `mark shipment ${action}`;
-      setError(cause instanceof Error ? cause.message : `Could not ${actionLabel}.`);
+      setError(cause instanceof Error ? cause.message : t(`Could not ${actionLabel}.`, "ढुवानी अनुरोध अद्यावधिक गर्न सकिएन।"));
     } finally {
       setProcessingRequestId(null);
     }
   }
 
   async function cancelShipment(requestId: string) {
-    if (!window.confirm(`Cancel shipment ${requestId}? This cannot be undone.`)) return;
+    if (!window.confirm(t(`Cancel shipment ${requestId}? This cannot be undone.`, `ढुवानी ${requestId} रद्द गर्ने? यो कार्य फिर्ता गर्न सकिँदैन।`))) return;
     setCancellingShipment(true);
     setError(null);
     try {
@@ -235,7 +237,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
       });
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not cancel shipment.");
+      setError(cause instanceof Error ? cause.message : t("Could not cancel shipment.", "ढुवानी रद्द गर्न सकिएन।"));
     } finally {
       setCancellingShipment(false);
     }
@@ -252,7 +254,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
       await refresh();
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Could not select this driver.",
+        cause instanceof Error ? cause.message : t("Could not select this driver.", "यो चालक छान्न सकिएन।"),
       );
     } finally {
       setSelectingDriver(false);
@@ -279,7 +281,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
           requestId: id,
           message: cause instanceof Error
             ? cause.message
-            : "Could not generate AI offer estimates.",
+            : t("Could not generate AI offer estimates.", "एआई प्रस्ताव अनुमान बनाउन सकिएन।"),
         });
       }
     } finally {
@@ -291,7 +293,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
 
   async function updateDemoLocation(location: { lat: number; lng: number }) {
     if (locationMode !== "demo") return;
-    setLocationMessage("Updating demo location...");
+    setLocationMessage(t("Updating demo location...", "डेमो स्थान अद्यावधिक हुँदैछ..."));
     try {
       await apiFetch(`/api/trips/${encodeURIComponent(id)}/location`, {
         method: "POST",
@@ -301,12 +303,12 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
         }),
       });
       setLocationMessage(
-        `Demo location set to ${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}.`,
+        t(`Demo location set to ${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}.`, `डेमो स्थान ${location.lat.toFixed(5)}, ${location.lng.toFixed(5)} मा सेट गरियो।`),
       );
       await refresh();
     } catch (cause) {
       setLocationMessage(
-        cause instanceof Error ? cause.message : "Could not update the demo location.",
+        cause instanceof Error ? cause.message : t("Could not update the demo location.", "डेमो स्थान अद्यावधिक गर्न सकिएन।"),
       );
     }
   }
@@ -434,10 +436,10 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
     return (
       <main data-theme={kind === "trip" ? "driver" : "shipper"} className="min-h-screen bg-slate-50 px-4 py-10">
         <section className="mx-auto max-w-xl rounded-2xl border bg-white p-6 text-center shadow-sm">
-          <h1 className="text-xl font-bold text-slate-900">Sign in to view tracking</h1>
-          <p className="mt-2 text-sm text-slate-600">Live trip and shipment details are only available to their owners.</p>
+          <h1 className="text-xl font-bold text-slate-900">{t("Sign in to view tracking", "ट्र्याकिङ हेर्न साइन इन गर्नुहोस्")}</h1>
+          <p className="mt-2 text-sm text-slate-600">{t("Live trip and shipment details are only available to their owners.", "लाइभ यात्रा र ढुवानी विवरण सम्बन्धित खातावालाले मात्र हेर्न सक्छन्।")}</p>
           <Link href="/sign-in" className="mt-5 inline-flex rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white">
-            Go to sign in
+            {t("Go to sign in", "साइन इनमा जानुहोस्")}
           </Link>
         </section>
       </main>
@@ -449,9 +451,9 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
     return (
       <main data-theme={kind === "trip" ? "driver" : "shipper"} className="min-h-screen bg-slate-50 px-4 py-10">
         <section className="mx-auto max-w-xl rounded-2xl border bg-white p-6 text-center shadow-sm">
-          <h1 className="text-xl font-bold text-slate-900">This page is not available for your account</h1>
+          <h1 className="text-xl font-bold text-slate-900">{t("This page is not available for your account", "यो पृष्ठ तपाईंको खाताका लागि उपलब्ध छैन")}</h1>
           <Link href="/sign-in" className="mt-5 inline-flex rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white">
-            Return to dashboard
+            {t("Return to dashboard", "ड्यासबोर्डमा फर्कनुहोस्")}
           </Link>
         </section>
       </main>
@@ -507,30 +509,30 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
     <main data-theme={kind === "trip" ? "driver" : "shipper"} className="min-h-screen bg-slate-50 px-3 py-5 text-slate-900 sm:px-6 sm:py-8">
       <div className="mx-auto max-w-7xl space-y-4">
         <Link href="/sign-in" className="inline-flex text-sm font-semibold text-emerald-800 hover:text-emerald-950">
-          ← Back to dashboard
+          {t("← Back to dashboard", "← ड्यासबोर्डमा फर्कनुहोस्")}
         </Link>
 
         <header className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           {kind === "trip" && data?.trip ? (
             <>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Trip {data.trip.trip_id}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("Trip", "यात्रा")} {data.trip.trip_id}</p>
               <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{data.trip.start} → {data.trip.end}</h1>
-              <p className="mt-2 text-sm text-slate-600">{data.trip.departure_date} · Trip status: <span className="font-semibold capitalize">{data.trip.status}</span></p>
+              <p className="mt-2 text-sm text-slate-600">{data.trip.departure_date} · {t("Trip status", "यात्राको अवस्था")}: <span className="font-semibold capitalize">{t(data.trip.status, data.trip.status === "planned" ? "योजनाबद्ध" : data.trip.status === "active" ? "सञ्चालनमा" : data.trip.status === "completed" ? "सम्पन्न" : "रद्द")}</span></p>
             </>
           ) : request ? (
             <>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Shipment {request.request_id}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("Shipment", "ढुवानी")} {request.request_id}</p>
               <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{request.category}: {request.item_description}</h1>
               <p className="mt-2 text-sm text-slate-600">
                 {request.start} → {request.end} · {request.weight} kg · {request.departure_date}
               </p>
             </>
           ) : (
-            <h1 className="text-2xl font-bold">Tracking details</h1>
+            <h1 className="text-2xl font-bold">{t("Tracking details", "ट्र्याकिङ विवरण")}</h1>
           )}
         </header>
 
-        {!data && !error && <p className="rounded-xl bg-white p-4 text-sm text-slate-600">Loading map and tracking details...</p>}
+        {!data && !error && <p className="rounded-xl bg-white p-4 text-sm text-slate-600">{t("Loading map and tracking details...", "नक्सा र ट्र्याकिङ विवरण लोड हुँदैछ...")}</p>}
         {error && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{error}</p>}
 
         {data && (
@@ -538,14 +540,14 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
             {kind === "trip" && trip?.status === "active" && (
               <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
                 <div>
-                  <p className="text-sm font-semibold text-slate-900">Driver location mode</p>
+                  <p className="text-sm font-semibold text-slate-900">{t("Driver location mode", "चालकको स्थान मोड")}</p>
                   {locationMode === "demo" && (
                     <p className="mt-1 text-xs text-violet-800">
-                      Click the green route to set the demo location. Clicking elsewhere asks before deviating.
+                      {t("Click the green route to set the demo location. Clicking elsewhere asks before deviating.", "डेमो स्थान राख्न हरियो मार्गमा क्लिक गर्नुहोस्। अन्यत्र क्लिक गर्दा मार्गबाट बाहिर जानुअघि पुष्टि सोधिन्छ।")}
                     </p>
                   )}
                 </div>
-                <div className="inline-flex rounded-lg border border-slate-200 p-1" role="group" aria-label="Driver location mode">
+                <div className="inline-flex rounded-lg border border-slate-200 p-1" role="group" aria-label={t("Driver location mode", "चालकको स्थान मोड")}>
                   {(["real", "demo"] as const).map((mode) => (
                     <button
                       key={mode}
@@ -555,8 +557,8 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                         setLocationMode(mode);
                         setLocationMessage(
                           mode === "demo"
-                            ? "Demo mode is on. Click a point on the green route to move the driver."
-                            : "Real location mode is on. Waiting for browser GPS.",
+                            ? t("Demo mode is on. Click a point on the green route to move the driver.", "डेमो मोड चालु छ। चालकको स्थान सार्न हरियो मार्गमा क्लिक गर्नुहोस्।")
+                            : t("Real location mode is on. Waiting for browser GPS.", "वास्तविक स्थान मोड चालु छ। ब्राउजरको जीपीएसको प्रतीक्षामा।"),
                         );
                       }}
                       className={`rounded-md px-3 py-1.5 text-sm font-semibold capitalize ${
@@ -565,7 +567,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                           : "text-slate-600 hover:bg-slate-100"
                       }`}
                     >
-                      {mode}
+                      {mode === "real" ? t("Real", "वास्तविक") : t("Demo", "डेमो")}
                     </button>
                   ))}
                 </div>
@@ -586,17 +588,17 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide">Shipment status</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide">{t("Shipment status", "ढुवानीको अवस्था")}</p>
                     <p className="mt-1 text-lg font-bold">
                       {request.status === "pending" && data.waiting_offers?.length
-                        ? "Driver offers received · waiting for your selection"
-                        : SHIPMENT_STATUS_LABELS[request.status]}
+                        ? t("Driver offers received · waiting for your selection", "चालकका प्रस्ताव प्राप्त भए · तपाईंको छनोटको प्रतीक्षामा")
+                        : t(...SHIPMENT_STATUS_LABELS[request.status])}
                     </p>
                     {request.status === "pending" && data.waiting_offers?.length ? (
                       <p className="mt-1 text-sm">
                         Offers received from{" "}
                         {data.waiting_offers.map((offer) => offer.driver_id).join(", ")}.
-                        Select one to assign the shipment.
+                        {t("Select one to assign the shipment.", "ढुवानी तोक्न एउटा चालक छान्नुहोस्।")}
                       </p>
                     ) : null}
                     {(request.status === "accepted" ||
@@ -604,16 +606,16 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                       request.status === "delivered") &&
                       request.assigned_driver_id && (
                         <p className="mt-1 text-sm">
-                          Assigned driver {request.assigned_driver_id}.
+                          {t("Assigned driver", "तोकिएको चालक")} {request.assigned_driver_id}.
                         </p>
                       )}
                     {request.status === "in_transit" && data.current_location && (
                       <p className="mt-1 text-sm">
-                        Driver location last updated {new Date(data.current_location.updated_at).toLocaleString()}.
+                        {t("Driver location last updated", "चालकको स्थान अन्तिम पटक अद्यावधिक")} {new Date(data.current_location.updated_at).toLocaleString()}.
                       </p>
                     )}
                     {request.status === "delivered" && request.delivered_at && (
-                      <p className="mt-1 text-sm">Delivered {new Date(request.delivered_at).toLocaleString()}.</p>
+                      <p className="mt-1 text-sm">{t("Delivered", "पुगाइएको")} {new Date(request.delivered_at).toLocaleString()}.</p>
                     )}
                   </div>
                   {(request.status === "pending" || request.status === "accepted") && (
@@ -623,7 +625,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                       disabled={cancellingShipment}
                       className="rounded-lg border border-current px-3 py-2 text-sm font-semibold hover:bg-white/60 disabled:opacity-60"
                     >
-                      {cancellingShipment ? "Cancelling..." : "Cancel shipment"}
+                      {cancellingShipment ? t("Cancelling...", "रद्द हुँदैछ...") : t("Cancel shipment", "ढुवानी रद्द गर्नुहोस्")}
                     </button>
                   )}
                 </div>
@@ -634,10 +636,10 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
               <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    Driver offers
+                    {t("Driver offers", "चालकका प्रस्तावहरू")}
                   </h2>
                   <p className="mt-1 text-xs text-slate-600">
-                    Drivers who offered are listed here. Choose one to assign the shipment.
+                    {t("Drivers who offered are listed here. Choose one to assign the shipment.", "प्रस्ताव पठाएका चालकहरू यहाँ छन्। ढुवानी तोक्न एक जना छान्नुहोस्।")}
                   </p>
                 </div>
                 {data.waiting_offers?.length ? (
@@ -654,11 +656,11 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                           <span className={`text-xs font-semibold ${
                             offer.can_select ? "text-emerald-700" : "text-amber-700"
                           }`}>
-                            {offer.can_select ? "Waiting for selection" : "No longer eligible"}
+                            {offer.can_select ? t("Waiting for selection", "छनोटको प्रतीक्षामा") : t("No longer eligible", "अब योग्य छैन")}
                           </span>
                         </div>
                         <p className="mt-1 text-xs text-slate-600">
-                          {offer.request_capacity} kg available · {offer.route.join(" → ")}
+                          {offer.request_capacity} kg {t("available", "उपलब्ध")} · {offer.route.join(" → ")}
                         </p>
                         {offer.can_select && (
                           <button
@@ -667,7 +669,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                             disabled={selectingDriver}
                             className="mt-2 rounded-lg border border-emerald-700 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
                           >
-                            {selectingDriver ? "Assigning..." : "Select this driver"}
+                            {selectingDriver ? t("Assigning...", "तोकिँदैछ...") : t("Select this driver", "यो चालक छान्नुहोस्")}
                           </button>
                         )}
                       </div>
@@ -675,7 +677,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                   </div>
                 ) : (
                   <p className="text-xs text-slate-600">
-                    No drivers have offered yet. The shipment remains visible to eligible drivers.
+                    {t("No drivers have offered yet. The shipment remains visible to eligible drivers.", "अहिलेसम्म कुनै चालकले प्रस्ताव पठाएको छैन। यो ढुवानी योग्य चालकहरूलाई देखिइरहन्छ।")}
                   </p>
                 )}
               </section>
@@ -685,10 +687,10 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
               <section className="space-y-3 rounded-xl border border-violet-200 bg-violet-50 p-4">
                 <div>
                   <h2 className="text-sm font-bold text-violet-950">
-                    Experimental AI offer estimates
+                    {t("Experimental AI offer estimates", "प्रयोगात्मक एआई प्रस्ताव अनुमान")}
                   </h2>
                   <p className="mt-1 text-xs text-violet-900">
-                    Synthetic estimates are advisory, specific to this shipment, and do not assign a driver.
+                    {t("Synthetic estimates are advisory, specific to this shipment, and do not assign a driver.", "यी कृत्रिम अनुमानहरू सल्लाहका लागि मात्र हुन् र चालक तोक्दैनन्।")}
                   </p>
                 </div>
                 <button
@@ -698,14 +700,14 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                   className="rounded-lg bg-violet-800 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-60"
                 >
                   {loadingAiRecommendations
-                    ? "Generating estimates..."
+                    ? t("Generating estimates...", "अनुमान तयार हुँदैछ...")
                     : currentAiRecommendations
-                      ? "Refresh offer estimates"
-                      : "Estimate driver offers"}
+                      ? t("Refresh offer estimates", "प्रस्ताव अनुमान पुनः लोड गर्नुहोस्")
+                      : t("Estimate driver offers", "चालकका प्रस्ताव अनुमान गर्नुहोस्")}
                 </button>
                 {!data.waiting_offers?.length && (
                   <p className="text-xs text-violet-900">
-                    Estimates become available after drivers submit offers.
+                    {t("Estimates become available after drivers submit offers.", "चालकहरूले प्रस्ताव पठाएपछि अनुमान उपलब्ध हुन्छ।")}
                   </p>
                 )}
                 {currentAiRecommendationsError && (
@@ -726,30 +728,30 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                         >
                           <p className="font-semibold text-slate-900">
                             {recommendation.driver_id} · {recommendation.departure_date}
-                            {" · "}synthetic fit {recommendation.synthetic_match_score_pct}%
+                            {" · "}{t("synthetic fit", "कृत्रिम मिलान")} {recommendation.synthetic_match_score_pct}%
                           </p>
                           <p className="mt-1">
-                            Estimated route {recommendation.route_distance_km} km · detour{" "}
-                            {recommendation.detour_km} km · travel estimate{" "}
-                            {recommendation.estimated_trip_hours} hours
+                            {t("Estimated route", "अनुमानित मार्ग")} {recommendation.route_distance_km} km · {t("detour", "अतिरिक्त दूरी")}{" "}
+                            {recommendation.detour_km} km · {t("travel estimate", "अनुमानित यात्रा समय")}{" "}
+                            {recommendation.estimated_trip_hours} {t("hours", "घण्टा")}
                           </p>
                           <p className="mt-1">
-                            Simulated lane demand: {recommendation.forecast_weekly_loads} loads/week ·{" "}
-                            {recommendation.available_capacity_kg} kg capacity available
+                            {t("Simulated lane demand", "नमुना मार्गको माग")}: {recommendation.forecast_weekly_loads} {t("loads/week", "सामान/हप्ता")} ·{" "}
+                            {recommendation.available_capacity_kg} kg {t("capacity available", "क्षमता उपलब्ध")}
                           </p>
                           <p className="mt-1">
-                            Illustrative extra cost: NPR{" "}
-                            {recommendation.estimated_incremental_cost_npr} · rate floor: NPR{" "}
+                            {t("Illustrative extra cost", "उदाहरणका लागि अतिरिक्त लागत")}: NPR{" "}
+                            {recommendation.estimated_incremental_cost_npr} · {t("rate floor", "न्यूनतम दर")}: NPR{" "}
                             {recommendation.minimum_rate_floor_npr}
                           </p>
                           <p className="mt-1 text-slate-500">
-                            Planned route: {recommendation.route.join(" → ")}
+                            {t("Planned route", "योजनाबद्ध मार्ग")}: {recommendation.route.join(" → ")}
                           </p>
                         </div>
                       ))
                     ) : (
                       <p className="text-xs text-slate-700">
-                        No current driver offers have a recommendation to show.
+                        {t("No current driver offers have a recommendation to show.", "हालका चालक प्रस्तावका लागि कुनै सुझाव उपलब्ध छैन।")}
                       </p>
                     )}
                     <p className="text-[11px] text-slate-600">
@@ -769,17 +771,17 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                 <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
                   <div>
                     <p className="text-sm font-bold capitalize text-slate-900">
-                      Trip {trip.status}
+                      {t("Trip", "यात्रा")} {t(trip.status, trip.status === "planned" ? "योजनाबद्ध" : trip.status === "active" ? "सञ्चालनमा" : trip.status === "completed" ? "सम्पन्न" : "रद्द")}
                     </p>
                     <p className="text-xs text-slate-600" role="status">
                       {trip.status === "active"
                         ? locationMessage ||
                           (data.current_location
-                            ? `Location updated ${new Date(data.current_location.updated_at).toLocaleTimeString()}.`
+                            ? t(`Location updated ${new Date(data.current_location.updated_at).toLocaleTimeString()}.`, `स्थान ${new Date(data.current_location.updated_at).toLocaleTimeString()} मा अद्यावधिक गरियो।`)
                             : typeof navigator !== "undefined" && !navigator.geolocation
-                              ? "This browser does not support location sharing."
-                              : "Waiting for location permission.")
-                        : "Live location sharing is off."}
+                              ? t("This browser does not support location sharing.", "यो ब्राउजरले स्थान साझेदारी समर्थन गर्दैन।")
+                              : t("Waiting for location permission.", "स्थान अनुमति पर्खँदैछ।"))
+                        : t("Live location sharing is off.", "लाइभ स्थान साझेदारी बन्द छ।")}
                     </p>
                   </div>
                   <div className="w-full text-xs font-semibold text-slate-600 sm:w-56">
@@ -789,16 +791,16 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                       trip.remaining_capacity !== undefined && (
                         <>
                           <p className="text-right">
-                            On truck: {trip.onboard_weight} / {trip.max_weight} kg
+                            {t("On truck", "ट्रकमा")}: {trip.onboard_weight} / {trip.max_weight} kg
                           </p>
                           <div
                             className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"
                             role="progressbar"
-                            aria-label="Truck weight capacity used"
+                            aria-label={t("Truck weight capacity used", "ट्रकको भार क्षमता प्रयोग")}
                             aria-valuemin={0}
                             aria-valuemax={100}
                             aria-valuenow={truckFullness ?? 0}
-                            aria-valuetext={`${trip.onboard_weight} of ${trip.max_weight} kg on truck`}
+                            aria-valuetext={t(`${trip.onboard_weight} of ${trip.max_weight} kg on truck`, `ट्रकमा ${trip.max_weight} केजीमध्ये ${trip.onboard_weight} केजी`)}
                           >
                             <div
                               className={`h-full rounded-full transition-[width] duration-300 ${truckFillColor}`}
@@ -806,19 +808,19 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                             />
                           </div>
                           <p className="mt-1 text-right">
-                            Reserved peak: {trip.booked_weight} kg · {trip.remaining_capacity} kg available
+                            {t("Reserved peak", "अधिकतम आरक्षित भार")}: {trip.booked_weight} kg · {trip.remaining_capacity} kg {t("available", "उपलब्ध")}
                           </p>
                         </>
                       )}
-                    <p className="mt-1 text-right">Live updates {liveUpdatesStatus}</p>
+                    <p className="mt-1 text-right">{t("Live updates", "लाइभ अपडेट")}: {liveUpdatesStatus}</p>
                   </div>
                 </section>
 
                 <details className="rounded-xl border border-slate-200 bg-white">
                   <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-slate-800">
-                    Trip controls and loads
+                    {t("Trip controls and loads", "यात्रा नियन्त्रण र सामान")}
                     <span className="ml-2 text-xs font-normal text-slate-500">
-                      {assignedRequests.length} assigned · {availableRequests} available · {waitingDriverOffers} offers waiting on shipper
+                      {assignedRequests.length} {t("assigned", "तोकिएका")} · {availableRequests} {t("available", "उपलब्ध")} · {waitingDriverOffers} {t("offers waiting on shipper", "सामान पठाउनेको छनोटका लागि प्रतीक्षामा")}
                     </span>
                   </summary>
                   <div className="space-y-4 border-t border-slate-200 p-4">
@@ -831,7 +833,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                             disabled={tripActionPending}
                             className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
                           >
-                            {tripActionPending ? "Updating..." : "Start trip"}
+                            {tripActionPending ? t("Updating...", "अद्यावधिक हुँदैछ...") : t("Start trip", "यात्रा सुरु गर्नुहोस्")}
                           </button>
                           <button
                             type="button"
@@ -839,7 +841,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                             disabled={tripActionPending}
                             className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
                           >
-                            Cancel trip
+                            {t("Cancel trip", "यात्रा रद्द गर्नुहोस्")}
                           </button>
                         </>
                       )}
@@ -850,14 +852,14 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                           disabled={tripActionPending || openShipments > 0}
                           className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
                         >
-                          {tripActionPending ? "Updating..." : "Complete trip"}
+                          {tripActionPending ? t("Updating...", "अद्यावधिक हुँदैछ...") : t("Complete trip", "यात्रा पूरा गर्नुहोस्")}
                         </button>
                       )}
                     </div>
 
                     {trip.status === "active" && openShipments > 0 && (
                       <p className="text-xs text-amber-700">
-                        Deliver all assigned shipments before completing the trip.
+                        {t("Deliver all assigned shipments before completing the trip.", "यात्रा पूरा गर्नुअघि सबै तोकिएका सामान पुर्‍याउनुहोस्।")}
                       </p>
                     )}
 
@@ -877,14 +879,14 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                             <p className="text-xs text-slate-500">
                               {tripRequest.status === "pending" &&
                               tripRequest.offer_status === "waiting"
-                                ? "Offer sent · waiting for shipper selection"
-                                : tripRequest.status.replace("_", " ")}
+                                ? t("Offer sent · waiting for shipper selection", "प्रस्ताव पठाइयो · सामान पठाउनेको छनोटको प्रतीक्षामा")
+                                : tripRequest.status === "pending" ? t("Pending", "प्रतीक्षामा") : tripRequest.status === "accepted" ? t("Accepted", "स्वीकृत") : tripRequest.status === "in_transit" ? t("In transit", "बाटोमा") : tripRequest.status === "delivered" ? t("Delivered", "पुगाइयो") : t("Cancelled", "रद्द")}
                             </p>
                           </div>
                           {tripRequest.status === "pending" ? (
                             tripRequest.offer_status === "waiting" ? (
                               <span className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                                Waiting
+                                {t("Waiting", "प्रतीक्षामा")}
                               </span>
                             ) : (
                               <button
@@ -894,10 +896,10 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                                 className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                               >
                                 {processingRequestId === tripRequest.request_id
-                                  ? "Sending offer..."
+                                  ? t("Sending offer...", "प्रस्ताव पठाउँदैछ...")
                                   : tripRequest.can_accept
-                                    ? "Offer to carry"
-                                    : "Not enough capacity"}
+                                    ? t("Offer to carry", "ढुवानीको प्रस्ताव दिनुहोस्")
+                                    : t("Not enough capacity", "पर्याप्त क्षमता छैन")}
                               </button>
                             )
                           ) : trip.status === "active" &&
@@ -909,7 +911,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                               disabled={processingRequestId !== null}
                               className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
                             >
-                              {processingRequestId === tripRequest.request_id ? "Updating..." : "Mark picked up"}
+                              {processingRequestId === tripRequest.request_id ? t("Updating...", "अद्यावधिक हुँदैछ...") : t("Mark picked up", "उठाएको चिन्ह लगाउनुहोस्")}
                             </button>
                           ) : trip.status === "active" &&
                             tripRequest.trip_id === trip.trip_id &&
@@ -920,14 +922,14 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
                               disabled={processingRequestId !== null}
                               className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                             >
-                              {processingRequestId === tripRequest.request_id ? "Updating..." : "Mark delivered"}
+                              {processingRequestId === tripRequest.request_id ? t("Updating...", "अद्यावधिक हुँदैछ...") : t("Mark delivered", "पुर्‍याएको चिन्ह लगाउनुहोस्")}
                             </button>
                           ) : null}
                         </div>
                       ))}
                       {tripRequests.length === 0 && (
                         <p className="text-sm text-slate-500">
-                          No matching shipment requests or assigned loads yet.
+                          {t("No matching shipment requests or assigned loads yet.", "अहिलेसम्म मिल्ने ढुवानी अनुरोध वा तोकिएको सामान छैन।")}
                         </p>
                       )}
                     </div>
@@ -939,7 +941,7 @@ export default function TrackingDetail({ kind, id }: TrackingDetailProps) {
         )}
 
         {kind === "shipment" && (
-          <p className="text-xs text-slate-500" role="status">Live updates: {liveUpdatesStatus}</p>
+          <p className="text-xs text-slate-500" role="status">{t("Live updates", "लाइभ अपडेट")}: {liveUpdatesStatus}</p>
         )}
       </div>
     </main>

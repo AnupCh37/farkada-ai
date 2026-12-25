@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app import auth
-from app.backhaul_ai import estimate_rate_floor, route_distance_km
+from app.backhaul_ai import category_code, estimate_rate_floor, route_distance_km
 from main import app
 
 
@@ -25,6 +25,14 @@ class BackhaulAIUtilityTests(unittest.TestCase):
             route_distance_km(["Malekhu", "Dhading", "Naubise"]),
             95.9,
         )
+
+    def test_new_categories_use_existing_synthetic_category_groups(self):
+        self.assertEqual(category_code("Food and beverages"), category_code("Farming goods"))
+        self.assertEqual(category_code("Construction materials"), category_code("Industrial items"))
+        self.assertEqual(category_code("Textiles and garments"), category_code("Industrial items"))
+        self.assertEqual(category_code("Electronics and appliances"), category_code("Industrial items"))
+        self.assertEqual(category_code("Furniture and household goods"), category_code("Industrial items"))
+        self.assertEqual(category_code("Automotive parts"), category_code("Heavy metals"))
 
 
 class BackhaulAIRecommendationTests(unittest.TestCase):
