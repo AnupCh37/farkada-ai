@@ -37,7 +37,7 @@ export default function Home() {
   if (user) {
     return (
       <main data-theme={user.role} className="min-h-screen space-y-6 bg-slate-100 px-4 py-8">
-        <div className="mx-auto flex max-w-2xl items-center justify-between rounded-xl border bg-white px-5 py-3 shadow-sm">
+        <div className="mx-auto flex max-w-7xl items-center justify-between rounded-xl border bg-white px-5 py-3 shadow-sm">
           <div>
             <p className="text-sm font-bold text-slate-900">{user.name}</p>
             <p className="text-xs capitalize text-slate-500">

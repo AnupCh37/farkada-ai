@@ -176,7 +176,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   }
 
   return (
-    <div data-theme="driver" className="max-w-2xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
+    <div data-theme="driver" className="max-w-7xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Driver Backhaul Dashboard</h2>
         <p className="mt-1 text-sm text-slate-600">

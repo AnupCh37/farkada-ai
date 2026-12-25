@@ -433,7 +433,7 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
   const visibleRequests = requestsByTab[shipmentTab];
 
   return (
-    <div data-theme="shipper" className="max-w-2xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
+    <div data-theme="shipper" className="max-w-7xl mx-auto p-6 bg-white rounded-2xl shadow-md border space-y-6">
       <div>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-bold text-slate-900">Request Backhaul Transport</h2>
