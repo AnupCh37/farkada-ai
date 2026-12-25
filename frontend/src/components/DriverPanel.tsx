@@ -2,10 +2,21 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { apiFetch } from "@/lib/api";
 import { subscribeToDataChanges } from "@/lib/events";
 import type { LiveUpdatesStatus } from "@/lib/events";
 import SearchableStopInput from "@/components/SearchableStopInput";
+import type { CorridorCoordinates } from "@/lib/locations";
+
+const CorridorMap = dynamic(() => import("@/components/CorridorMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-96 w-full animate-pulse rounded-xl bg-slate-100" />
+  ),
+});
+
+const EMPTY_ROUTE: string[] = [];
 
 interface Driver {
   driver_id: string;
@@ -49,11 +60,13 @@ function localDateString(dayOffset = 0) {
 export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [nodes, setNodes] = useState<string[]>([]);
+  const [coordinates, setCoordinates] = useState<CorridorCoordinates>({});
   const [trips, setTrips] = useState<Trip[]>([]);
   const [selectedDriverId, setSelectedDriverId] = useState("");
   const [tripTab, setTripTab] = useState<TripTab>("current");
   const [start, setStart] = useState("Malekhu");
   const [end, setEnd] = useState("Kalimati");
+  const [routeHubSelectionMode, setRouteHubSelectionMode] = useState<"start" | "end">("start");
   const [departureDate, setDepartureDate] = useState(localDateString(1));
   const [loading, setLoading] = useState(true);
   const [savingTrip, setSavingTrip] = useState(false);
@@ -85,6 +98,7 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
       .then(([driverData, corridorData, tripData]) => {
         setDrivers(driverData);
         setNodes(corridorData.nodes || []);
+        setCoordinates(corridorData.coordinates || {});
         setTrips(tripData);
         if (driverData.length > 0) {
           const preferredDriver = driverData.find(
@@ -96,6 +110,18 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load driver data."))
       .finally(() => setLoading(false));
   }, [preferredDriverId]);
+
+  const selectRouteHub = useCallback((node: string) => {
+    if (routeHubSelectionMode === "start") {
+      const previousStart = start;
+      setStart(node);
+      if (node === end) setEnd(previousStart);
+    } else {
+      const previousEnd = end;
+      setEnd(node);
+      if (node === start) setStart(previousEnd);
+    }
+  }, [end, routeHubSelectionMode, start]);
 
   useEffect(
     () =>
@@ -202,6 +228,47 @@ export default function DriverPanel({ preferredDriverId }: DriverPanelProps) {
               onChange={setEnd}
             />
           </div>
+        </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium text-slate-700">
+              Choose a hub on the map for the selected route point.
+            </p>
+            <div className="inline-flex rounded-lg border border-slate-200 p-1" role="group" aria-label="Select route point">
+              {(["start", "end"] as const).map((endpoint) => (
+                <button
+                  key={endpoint}
+                  type="button"
+                  aria-pressed={routeHubSelectionMode === endpoint}
+                  onClick={() => setRouteHubSelectionMode(endpoint)}
+                  className={`rounded-md px-3 py-1.5 text-sm font-semibold capitalize ${
+                    routeHubSelectionMode === endpoint
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {endpoint} hub
+                </button>
+              ))}
+            </div>
+          </div>
+          <CorridorMap
+            coordinates={coordinates}
+            route={EMPTY_ROUTE}
+            blockedEdge={null}
+            pickupLocation={null}
+            dropoffLocation={null}
+            pickupCorridor={null}
+            dropoffCorridor={null}
+            pickupRoadCorridor={null}
+            dropoffRoadCorridor={null}
+            showCorridorRoute={false}
+            selectionMode="none"
+            hubSelectionMode={routeHubSelectionMode}
+            selectedStart={start}
+            selectedEnd={end}
+            onHubSelect={selectRouteHub}
+          />
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">Departure date</label>

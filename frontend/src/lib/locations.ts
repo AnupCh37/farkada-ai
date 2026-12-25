@@ -11,7 +11,8 @@ export type LocationEndpoint = "pickup" | "dropoff";
 export type MapSelectionMode =
   | LocationEndpoint
   | "pickup-corridor"
-  | "dropoff-corridor";
+  | "dropoff-corridor"
+  | "none";
 
 export interface RoadCorridorSelection {
   node: string;

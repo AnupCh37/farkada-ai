@@ -42,8 +42,12 @@ interface CorridorMapProps {
   dropoffRoadCorridor: string | null;
   showCorridorRoute?: boolean;
   selectionMode: MapSelectionMode;
-  onMapLocationSelect: (endpoint: LocationEndpoint, location: MapLocation) => void;
-  onCorridorSelect: (node: string) => void;
+  onMapLocationSelect?: (endpoint: LocationEndpoint, location: MapLocation) => void;
+  onCorridorSelect?: (node: string) => void;
+  hubSelectionMode?: "start" | "end";
+  selectedStart?: string;
+  selectedEnd?: string;
+  onHubSelect?: (node: string) => void;
 }
 
 async function fetchDrivingGeometry(
@@ -102,6 +106,10 @@ export default function CorridorMap({
   selectionMode,
   onMapLocationSelect,
   onCorridorSelect,
+  hubSelectionMode,
+  selectedStart,
+  selectedEnd,
+  onHubSelect,
 }: CorridorMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -109,6 +117,7 @@ export default function CorridorMap({
   const selectionModeRef = useRef(selectionMode);
   const onMapLocationSelectRef = useRef(onMapLocationSelect);
   const onCorridorSelectRef = useRef(onCorridorSelect);
+  const onHubSelectRef = useRef(onHubSelect);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [routeWarnings, setRouteWarnings] = useState<string[]>([]);
 
@@ -116,7 +125,8 @@ export default function CorridorMap({
     selectionModeRef.current = selectionMode;
     onMapLocationSelectRef.current = onMapLocationSelect;
     onCorridorSelectRef.current = onCorridorSelect;
-  }, [selectionMode, onMapLocationSelect, onCorridorSelect]);
+    onHubSelectRef.current = onHubSelect;
+  }, [selectionMode, onMapLocationSelect, onCorridorSelect, onHubSelect]);
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
@@ -131,7 +141,7 @@ export default function CorridorMap({
     map.on("click", (event) => {
       const mode = selectionModeRef.current;
       if (mode !== "pickup" && mode !== "dropoff") return;
-      onMapLocationSelectRef.current(mode, {
+      onMapLocationSelectRef.current?.(mode, {
         lat: event.latlng.lat,
         lng: event.latlng.lng,
         label: `Pinned location (${event.latlng.lat.toFixed(5)}, ${event.latlng.lng.toFixed(5)})`,
@@ -278,7 +288,7 @@ export default function CorridorMap({
           .addTo(activeLayerGroup);
         marker.on("dragend", () => {
           const point = marker.getLatLng();
-          onMapLocationSelectRef.current(endpoint === "Pickup" ? "pickup" : "dropoff", {
+          onMapLocationSelectRef.current?.(endpoint === "Pickup" ? "pickup" : "dropoff", {
             lat: point.lat,
             lng: point.lng,
             label: location.label,
@@ -317,9 +327,7 @@ export default function CorridorMap({
         });
       }
 
-      if (
-        selectionMode.endsWith("corridor")
-      ) {
+      if (selectionMode.endsWith("corridor") && onCorridorSelectRef.current) {
         Object.entries(coordinates).forEach(([node, point]) => {
           const marker = L.circleMarker(point, {
             radius: 6,
@@ -330,7 +338,31 @@ export default function CorridorMap({
           })
             .bindTooltip(`Choose ${node}`)
             .addTo(activeLayerGroup);
-          marker.on("click", () => onCorridorSelectRef.current(node));
+          marker.on("click", () => onCorridorSelectRef.current?.(node));
+        });
+      }
+
+      if (hubSelectionMode && onHubSelect) {
+        Object.entries(coordinates).forEach(([node, point]) => {
+          const isStart = node === selectedStart;
+          const isEnd = node === selectedEnd;
+          const marker = L.circleMarker(point, {
+            radius: isStart || isEnd ? 8 : 6,
+            fillColor: isStart ? "#4169e1" : isEnd ? "#1d4ed8" : "#64748b",
+            color: "#fff",
+            weight: 2,
+            fillOpacity: 1,
+          })
+            .bindTooltip(
+              isStart
+                ? `${node} · route start`
+                : isEnd
+                  ? `${node} · route end`
+                  : `Choose ${node}`,
+            )
+            .addTo(activeLayerGroup);
+          marker.on("click", () => onHubSelectRef.current?.(node));
+          allBounds.push(point);
         });
       }
 
@@ -347,6 +379,8 @@ export default function CorridorMap({
           Math.min(activeMap.getZoom(), 6),
         );
       } else if (showCorridorRoute && route.length > 1 && allBounds.length > 1) {
+        activeMap.fitBounds(L.latLngBounds(allBounds), { padding: [32, 32] });
+      } else if (hubSelectionMode && allBounds.length > 1) {
         activeMap.fitBounds(L.latLngBounds(allBounds), { padding: [32, 32] });
       }
     }
@@ -367,11 +401,15 @@ export default function CorridorMap({
     dropoffCorridor,
     dropoffLocation,
     dropoffRoadCorridor,
+    hubSelectionMode,
+    onHubSelect,
     pickupCorridor,
     pickupLocation,
     pickupRoadCorridor,
     route,
     selectionMode,
+    selectedEnd,
+    selectedStart,
     showCorridorRoute,
   ]);
 
@@ -380,11 +418,15 @@ export default function CorridorMap({
       <div
         ref={mapContainerRef}
         className={`w-full h-96 rounded-xl border border-slate-200 overflow-hidden z-0 ${
-          selectionMode === "pickup" || selectionMode === "dropoff"
-            ? "cursor-crosshair"
-            : ""
+          hubSelectionMode
+            ? "cursor-pointer"
+            : selectionMode === "pickup" || selectionMode === "dropoff"
+              ? "cursor-crosshair"
+              : ""
         }`}
-        aria-label="Map for selecting pickup and drop-off locations"
+        aria-label={hubSelectionMode
+          ? "Map for selecting route start and end hubs"
+          : "Map for selecting pickup and drop-off locations"}
       />
       {routeError && (
         <p role="alert" className="text-xs text-amber-700">
