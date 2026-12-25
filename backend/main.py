@@ -19,7 +19,25 @@ from app.auth import (
     initialize_database,
     register_user,
 )
-from app.backhaul import get_request_capacity, get_trip_capacity, request_matches_trip
+from app.backhaul import (
+    get_request_capacity,
+    get_trip_capacity,
+    request_matches_trip,
+    route_contains_segment,
+)
+from app.backhaul_ai import (
+    COST_ASSUMPTIONS,
+    DEFAULT_WAIT_HOURS,
+    build_demand_features,
+    build_eta_features,
+    build_match_features,
+    estimate_rate_floor,
+    load_backhaul_models,
+    predict_eta_hours,
+    predict_match_score,
+    predict_weekly_demand,
+    route_distance_km,
+)
 from app.events import event_hub
 from app.graph import (
     ROAD_GRAPH,
@@ -1116,6 +1134,135 @@ def cancel_transport_request(
         result = _public_request(_get_request(connection, request_id))
     event_hub.publish(recipient_ids)
     return result
+
+
+@app.post("/api/requests/{request_id}/ai-recommendations")
+def get_ai_backhaul_recommendations(
+    request_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    shipper = _require_account(current_user, "shipper")
+    initialize_database()
+    with database_connection() as connection:
+        request = _get_request(connection, request_id)
+        if not request or request["shipper_user_id"] != shipper["id"]:
+            raise HTTPException(status_code=404, detail="Transport request not found.")
+        if request["status"] != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail="AI recommendations are available only for pending requests.",
+            )
+
+        try:
+            models = load_backhaul_models()
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        departure_date = date.fromisoformat(request["departure_date"])
+        lane_distance = route_distance_km(request["route"])
+        demand_features = build_demand_features(
+            lane_distance_km=lane_distance,
+            departure_date=departure_date,
+            category=request["category"],
+            origin=request["start"],
+            destination=request["end"],
+            node_coordinates=ROAD_NODE_COORDINATES,
+        )
+        forecast_weekly_loads = predict_weekly_demand(models, demand_features)
+        recommendations = []
+
+        for match in _matching_trips(connection, request):
+            if not match["can_accept"]:
+                continue
+
+            trip = _get_trip(connection, match["trip_id"])
+            if not trip:
+                continue
+            assigned_requests = _get_trip_requests(connection, trip["trip_id"])
+            route_start = _route_start_node(connection, trip)
+            base_plan = plan_trip_route(
+                route_start,
+                trip["end"],
+                trip.get("stop_order", []),
+                assigned_requests,
+                blocked_edge=BLOCKED_EDGE,
+            )
+            candidate_plan = _plan_request_for_trip(
+                connection,
+                trip,
+                assigned_requests,
+                request,
+            )
+            if not base_plan or not candidate_plan or not candidate_plan["can_accept"]:
+                continue
+
+            base_route, _ = base_plan
+            candidate_route = candidate_plan["route"]
+            base_distance = route_distance_km(base_route)
+            candidate_distance = route_distance_km(candidate_route)
+            detour_km = max(0.0, candidate_distance - base_distance)
+            on_exact_route = route_contains_segment(
+                base_route,
+                request["start"],
+                request["end"],
+            )
+            estimated_wait_hours = DEFAULT_WAIT_HOURS
+
+            match_features = build_match_features(
+                route_distance_km=candidate_distance,
+                detour_km=detour_km,
+                on_exact_route=on_exact_route,
+                weight_fit_ratio=(
+                    request["weight"] / match["request_capacity"]
+                ),
+                departure_date=departure_date,
+                category=request["category"],
+                estimated_wait_hours=estimated_wait_hours,
+                forecast_weekly_loads=forecast_weekly_loads,
+            )
+            eta_features = build_eta_features(
+                route_distance_km=candidate_distance,
+                stop_count=len(candidate_plan["stop_order"]),
+                departure_date=departure_date,
+                category=request["category"],
+                estimated_wait_hours=estimated_wait_hours,
+            )
+            estimated_cost = estimate_rate_floor(detour_km, estimated_wait_hours)
+            recommendations.append({
+                "trip_id": trip["trip_id"],
+                "driver_id": trip["driver_id"],
+                "departure_date": trip["departure_date"],
+                "route": candidate_route,
+                "stop_order": candidate_plan["stop_order"],
+                "available_capacity_kg": match["request_capacity"],
+                "route_distance_km": round(candidate_distance, 1),
+                "detour_km": round(detour_km, 1),
+                "synthetic_match_score_pct": round(
+                    predict_match_score(models, match_features) * 100,
+                    1,
+                ),
+                "estimated_trip_hours": round(
+                    predict_eta_hours(models, eta_features),
+                    1,
+                ),
+                "forecast_weekly_loads": round(forecast_weekly_loads, 1),
+                **estimated_cost,
+            })
+
+    recommendations.sort(
+        key=lambda item: item["synthetic_match_score_pct"],
+        reverse=True,
+    )
+    return {
+        "model_source": "synthetic_demo",
+        "disclaimer": (
+            "Experimental recommendations trained on synthetic generated data. "
+            "Scores, demand, travel times, and rate floors are not validated "
+            "against real carrier outcomes and must not trigger automatic dispatch."
+        ),
+        "cost_assumptions": COST_ASSUMPTIONS,
+        "recommendations": recommendations[:5],
+    }
 
 
 @app.get("/api/trips/{trip_id}/requests")

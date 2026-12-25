@@ -69,6 +69,36 @@ interface RequestResult {
   assigned_trip?: AssignedTrip;
 }
 
+interface AIRecommendation {
+  trip_id: string;
+  driver_id: string;
+  departure_date: string;
+  route: string[];
+  available_capacity_kg: number;
+  route_distance_km: number;
+  detour_km: number;
+  synthetic_match_score_pct: number;
+  estimated_trip_hours: number;
+  forecast_weekly_loads: number;
+  estimated_incremental_cost_npr: number;
+  minimum_rate_floor_npr: number;
+}
+
+interface AIRecommendationResult {
+  model_source: string;
+  disclaimer: string;
+  cost_assumptions: {
+    fuel_price_npr_per_liter: number;
+    fuel_efficiency_km_per_liter: number;
+    maintenance_npr_per_km: number;
+    driver_time_npr_per_hour: number;
+    handling_npr_per_load: number;
+    default_wait_hours: number;
+    rate_margin_pct: number;
+  };
+  recommendations: AIRecommendation[];
+}
+
 interface ShipperPanelProps {
   shipperName: string;
   shipperId: string;
@@ -171,6 +201,9 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
   const [itemDescription, setItemDescription] = useState("");
   const [departureDate, setDepartureDate] = useState(localDateString(1));
   const [result, setResult] = useState<RequestResult | null>(null);
+  const [aiRecommendations, setAiRecommendations] = useState<AIRecommendationResult | null>(null);
+  const [loadingAiRecommendations, setLoadingAiRecommendations] = useState(false);
+  const [aiRecommendationsError, setAiRecommendationsError] = useState<string | null>(null);
   const [shipmentTab, setShipmentTab] = useState<ShipmentTab>("current");
   const [loading, setLoading] = useState(false);
   const [loadingRequests, setLoadingRequests] = useState(true);
@@ -334,6 +367,8 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
     event.preventDefault();
     setError(null);
     setResult(null);
+    setAiRecommendations(null);
+    setAiRecommendationsError(null);
     if (!pickupLocation || !dropoffLocation) {
       setError("Choose both a pickup and a drop-off location on the map.");
       return;
@@ -376,6 +411,26 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
       setError(err instanceof Error ? err.message : "Could not submit transport request.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function getAiRecommendations() {
+    if (!result) return;
+    setLoadingAiRecommendations(true);
+    setAiRecommendations(null);
+    setAiRecommendationsError(null);
+    try {
+      const data = await apiFetch(
+        `/api/requests/${encodeURIComponent(result.request.request_id)}/ai-recommendations`,
+        { method: "POST" },
+      );
+      setAiRecommendations(data);
+    } catch (err) {
+      setAiRecommendationsError(
+        err instanceof Error ? err.message : "Could not generate AI recommendations.",
+      );
+    } finally {
+      setLoadingAiRecommendations(false);
     }
   }
 
@@ -800,6 +855,80 @@ export default function ShipperPanel({ shipperName, shipperId }: ShipperPanelPro
           </div>
           {result.request.status === "pending" && result.matching_trips.length === 0 && (
             <p className="text-xs text-slate-600">No matching planned trip yet.</p>
+          )}
+          {result.request.status === "pending" && (
+            <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 space-y-2">
+              <div>
+                <h3 className="text-sm font-semibold text-violet-950">
+                  Experimental AI recommendations
+                </h3>
+                <p className="mt-1 text-xs text-violet-900">
+                  Optional suggestions using a synthetic demo model. They do not book or dispatch a truck.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void getAiRecommendations()}
+                disabled={loadingAiRecommendations}
+                className="rounded-lg bg-violet-800 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-60"
+              >
+                {loadingAiRecommendations
+                  ? "Generating suggestions..."
+                  : "Get AI backhaul suggestions"}
+              </button>
+              {aiRecommendationsError && (
+                <p className="text-xs text-rose-800" role="alert">
+                  {aiRecommendationsError}
+                </p>
+              )}
+              {aiRecommendations && (
+                <div className="space-y-2">
+                  <p className="text-xs text-violet-900">
+                    {aiRecommendations.disclaimer}
+                  </p>
+                  {aiRecommendations.recommendations.length > 0 ? (
+                    aiRecommendations.recommendations.map((recommendation) => (
+                      <div
+                        key={recommendation.trip_id}
+                        className="rounded-lg border border-violet-200 bg-white p-3 text-xs text-slate-700"
+                      >
+                        <p className="font-semibold text-slate-900">
+                          {recommendation.driver_id} · {recommendation.departure_date}
+                          {" · "}synthetic fit {recommendation.synthetic_match_score_pct}%
+                        </p>
+                        <p className="mt-1">
+                          Estimated route {recommendation.route_distance_km} km · detour{" "}
+                          {recommendation.detour_km} km · travel estimate{" "}
+                          {recommendation.estimated_trip_hours} hours
+                        </p>
+                        <p className="mt-1">
+                          Simulated lane demand: {recommendation.forecast_weekly_loads} loads/week ·{" "}
+                          {recommendation.available_capacity_kg} kg capacity available
+                        </p>
+                        <p className="mt-1">
+                          Illustrative extra cost: NPR{" "}
+                          {recommendation.estimated_incremental_cost_npr} · rate floor: NPR{" "}
+                          {recommendation.minimum_rate_floor_npr}
+                        </p>
+                        <p className="mt-1 text-slate-500">
+                          Planned route: {recommendation.route.join(" → ")}
+                        </p>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-slate-700">
+                      No feasible same-date trip was found by the current route and capacity checks.
+                    </p>
+                  )}
+                  <p className="text-[11px] text-slate-600">
+                    Cost assumptions are illustrative: NPR {aiRecommendations.cost_assumptions.fuel_price_npr_per_liter}/L fuel,
+                    {" "}{aiRecommendations.cost_assumptions.fuel_efficiency_km_per_liter} km/L,
+                    {" "}{aiRecommendations.cost_assumptions.maintenance_npr_per_km} NPR/km maintenance,
+                    {" "}{aiRecommendations.cost_assumptions.driver_time_npr_per_hour} NPR/hour driver time.
+                  </p>
+                </div>
+              )}
+            </div>
           )}
           <details className="rounded-lg border border-slate-200 bg-white px-3 py-2">
             <summary className="cursor-pointer text-xs font-semibold text-slate-600">
