@@ -76,31 +76,22 @@ function LanguageSwitcher() {
   const { language, setLanguage, t } = useLanguage();
 
   return (
-    <div
-      className="fixed right-3 top-3 z-[2000] inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-md"
-      role="group"
-      aria-label={t("Choose language", "भाषा छान्नुहोस्")}
+    <button
+      type="button"
+      aria-label={
+        language === "en"
+          ? t("Switch to Nepali", "नेपालीमा परिवर्तन गर्नुहोस्")
+          : t("Switch to English", "अंग्रेजीमा परिवर्तन गर्नुहोस्")
+      }
+      title={
+        language === "en"
+          ? t("Switch to Nepali", "नेपालीमा परिवर्तन गर्नुहोस्")
+          : t("Switch to English", "अंग्रेजीमा परिवर्तन गर्नुहोस्")
+      }
+      onClick={() => setLanguage(language === "en" ? "ne" : "en")}
+      className="fixed bottom-4 right-4 z-[2000] flex size-10 items-center justify-center rounded-full border border-slate-200 bg-white text-xl shadow-md transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
     >
-      <button
-        type="button"
-        aria-pressed={language === "en"}
-        onClick={() => setLanguage("en")}
-        className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
-          language === "en" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
-        }`}
-      >
-        English
-      </button>
-      <button
-        type="button"
-        aria-pressed={language === "ne"}
-        onClick={() => setLanguage("ne")}
-        className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
-          language === "ne" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
-        }`}
-      >
-        नेपाली
-      </button>
-    </div>
+      <span aria-hidden="true">{language === "en" ? "🇳🇵" : "🇬🇧"}</span>
+    </button>
   );
 }
